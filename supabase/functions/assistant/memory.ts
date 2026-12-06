@@ -43,6 +43,7 @@ export async function ensureMemorySchema(sql: Sql) {
     alter table public.ft_assistant_state add column if not exists rules_effective jsonb;
     alter table public.ft_assistant_state add column if not exists rules_pending jsonb;
     alter table public.ft_assistant_state add column if not exists rules_pending_since date;
+    alter table public.ft_assistant_state add column if not exists goals_reconciled text;
     alter table public.ft_assistant_messages drop constraint if exists ft_assistant_messages_kind_check;
     alter table public.ft_assistant_messages add constraint ft_assistant_messages_kind_check
       check (kind in ('chat', 'nudge', 'ask', 'plan', 'focus', 'review', 'event'));
@@ -209,4 +210,11 @@ async function upsertSection(sql: Sql, key: string, content: string) {
 export const CONSOLIDATE_TASK =
   "Щотижнева переробка пам'яті. Перечитай профіль і щоденник останніх днів (за потреби — search_journal). " +
   "Онови профіль через rewrite_profile_section: узагальни повторювані закономірності тижня, " +
-  "прибери застаріле й дублікати, тримай кожен розділ коротким (до ~10 пунктів). Користувачу нічого не надсилай.";
+  "прибери застаріле й дублікати, тримай кожен розділ коротким (до ~10 пунктів). " +
+  "Усе, що стосується цілей, яких немає в поточному списку цілей, прибери. Користувачу нічого не надсилай.";
+
+export const RECONCILE_TASK =
+  "Користувач змінив цілі (поточний список — у розділі «Цілі користувача»). Перечитай профіль і через " +
+  "rewrite_profile_section прибери або виправ усе, що спирається на цілі, яких у списку вже немає: " +
+  "старі цілі, плани, звички й домовленості під них. Решту залиш як є; розділ, де нічого не змінилось, не переписуй. " +
+  "Користувачу нічого не надсилай.";

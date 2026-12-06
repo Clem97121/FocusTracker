@@ -22,7 +22,7 @@ import postgres from "npm:postgres@3.4.9";
 import { createGemini, isGemini } from "./gemini.ts";
 import { pushMessage } from "./push.ts";
 import { describeRestrictions, entityTools, executeEntityTool } from "./entities.ts";
-import { CONSOLIDATE_TASK, describeMemory, ensureMemorySchema, executeMemoryTool, journalTool, memoryTools } from "./memory.ts";
+import { CONSOLIDATE_TASK, RECONCILE_TASK, describeMemory, ensureMemorySchema, executeMemoryTool, journalTool, memoryTools } from "./memory.ts";
 
 // Від імені асистента пишуться задачі в ft_entities (updated_by). Пристрої завантажують
 // рядки з updated_by ≠ свого id, тож задача з'являється на всіх.
@@ -31,11 +31,14 @@ const FOCUS_TRACKER_APP = "focustracker.app";
 const MAX_FOCUS_MINUTES = 180;
 const ACTIVE_WINDOW_MINUTES = 10;
 const MAX_TOOL_ROUNDS = 6;
+// День користувача — з 06:00 до 06:00: він лягає після півночі й прокидається ближче до обіду,
+// тож ігри о 2-й ночі належать до вчорашнього дня, а не до нового
+const DAY_START_HOUR = 6;
 
 const sql = postgres(Deno.env.get("SUPABASE_DB_URL")!, { max: 3, prepare: false });
 const anthropic = new Anthropic(); // ключ — з ANTHROPIC_API_KEY
 
-type Kind = "check" | "plan" | "review" | "chat" | "consolidate";
+type Kind = "check" | "plan" | "review" | "chat" | "consolidate" | "reconcile";
 
 interface Settings {
   goals: string;
@@ -166,13 +169,23 @@ async function tick(): Promise<string> {
     const productive = local.hour >= settings.fromHour && local.hour < settings.toHour;
     const [state] = await sql`
       select plan_date::text as plan_date, review_date::text as review_date, last_check_at,
-             consolidated_date is null or consolidated_date <= ${local.date}::date - 7 as consolidate_due
+             consolidated_date is null or consolidated_date <= ${local.day}::date - 7 as consolidate_due,
+             goals_reconciled
       from public.ft_assistant_state where id = 1`;
     const active = await activeDevice();
 
+    // Цілі змінились (або ще ні разу не звірялись) — одразу прибираємо з профілю застаріле,
+    // інакше Коуч і далі нагадує про цілі, які користувач уже прибрав
+    const goals = (await effectiveRules(settings, local.day)).goals;
+    if (state.goals_reconciled !== goals) {
+      await sql`update public.ft_assistant_state set goals_reconciled = ${goals} where id = 1`;
+      await run("reconcile", settings, active);
+      return "reconcile";
+    }
+
     // Як і локальний асистент: план і перевірки — лише коли користувач за комп'ютером
-    if (productive && active && state.plan_date !== local.date) {
-      await sql`update public.ft_assistant_state set plan_date = ${local.date}::date, last_check_at = now() where id = 1`;
+    if (productive && active && state.plan_date !== local.day) {
+      await sql`update public.ft_assistant_state set plan_date = ${local.day}::date, last_check_at = now() where id = 1`;
       await run("plan", settings, active);
       return "plan";
     }
@@ -182,14 +195,14 @@ async function tick(): Promise<string> {
       await run("check", settings, active);
       return "check";
     }
-    if (!productive && local.hour >= settings.toHour && state.plan_date === local.date && state.review_date !== local.date) {
-      await sql`update public.ft_assistant_state set review_date = ${local.date}::date where id = 1`;
+    if (!productive && local.hour >= settings.toHour && state.plan_date === local.day && state.review_date !== local.day) {
+      await sql`update public.ft_assistant_state set review_date = ${local.day}::date where id = 1`;
       await run("review", settings, active);
       return "review";
     }
     // Раз на тиждень, після вечірнього підсумку — переробка пам'яті
-    if (!productive && state.review_date === local.date && state.consolidate_due) {
-      await sql`update public.ft_assistant_state set consolidated_date = ${local.date}::date where id = 1`;
+    if (!productive && state.review_date === local.day && state.consolidate_due) {
+      await sql`update public.ft_assistant_state set consolidated_date = ${local.day}::date where id = 1`;
       await run("consolidate", settings, active);
       return "consolidate";
     }
@@ -231,7 +244,11 @@ function systemPrompt(name: string): string {
 Ти бачиш, які програми й вікна він використовує на своїх пристроях (ПК, ноутбук), його цілі з пріоритетами,
 задачі та розклад. Твоє завдання — допомагати йому робити те, що наближає до цілей,
 і помічати прокрастинацію, зокрема «продуктивну»: корисну на вигляд роботу, яка зараз
-не є пріоритетом (наприклад, пиляти власний пет-проєкт, коли ціль №1 — відгуки на вакансії).
+не є пріоритетом (наприклад, займатися чимось другорядним, коли ціль №1 — зовсім інше).
+
+Єдине джерело цілей — розділ «Цілі користувача» нижче. Профіль, щоденник і твої минулі повідомлення —
+лише історія: якщо там згадано ціль, якої немає в поточному списку (наприклад, стару), вона вже не актуальна.
+Не нагадуй про неї, не включай у план і не оцінюй день за нею.
 
 Як діяти:
 - Оцінюй поведінку відносно цілей і їхнього порядку. Відпочинок і особистий час поза
@@ -243,7 +260,15 @@ function systemPrompt(name: string): string {
 - Наростай поступово, дивлячись на свої попередні повідомлення: м'яко нагадати (nudge) → спитати,
   що він робить і навіщо (ask) → запропонувати конкретний план (plan) → фокус-режим (start_focus).
 - Фокус-режим — лише якщо його дозволено, а користувач ігнорує попередні нагадування або
-  цього вимагає його правило. Блокуй тільки явно відволікаючі програми (ігри, Steam, Discord тощо),
+  цього вимагає його правило.
+- Правила користувача — це вимоги, а не побажання. Якщо правило забороняє те, що він робить зараз
+  (напр. «не грати, доки немає ~3 годин продуктивного часу», а він у грі й продуктивних годин менше),
+  і фокус-режим дозволено — не нагадуй і не проси, а одразу викликай start_focus для цих програм
+  (до кінця продуктивних годин або доки правило не буде виконано) і коротко поясни, яке правило спрацювало.
+  Лише текстом «давай пограєш пізніше» правило не виконано.
+- Виняток — гра паралельно з роботою. Якщо за останні 60 хвилин він перемикається між грою і роботою
+  над ціллю (редактор коду, Claude, термінал, GitHub, деплой, сайт свого проєкту), а не сидить лише в грі,
+  — він чекає на Claude чи деплой. Це нормально: не вмикай фокус-режим, не нагадуй і не рахуй це прокрастинацією. Блокуй тільки явно відволікаючі програми (ігри, Steam, Discord тощо),
   вказуючи ідентифікатори процесів у дужках із контексту. Ніколи не блокуй FocusTracker,
   а браузер і робочі інструменти — якщо вони потрібні для цілей.
 - Фокус-режим і задачі діють на всіх пристроях одразу. На телефоні програми звуться так, як у статистиці
@@ -297,13 +322,14 @@ ${memory}`;
 
 const TASKS: Record<Exclude<Kind, "chat">, string> = {
   consolidate: CONSOLIDATE_TASK,
+  reconcile: RECONCILE_TASK,
   plan: "Почалися продуктивні години. Коротко привітайся і запропонуй план на сьогодні: 2–4 конкретні кроки під цілі з урахуванням задач. Надішли його через send_message з kind = plan.",
   review: "Продуктивні години закінчились. Чесно й коротко підсумуй день: що зроблено для цілей, що ні, і одна порада на завтра. Надішли через send_message з kind = review. Потім запиши день у щоденник через write_journal (з урахуванням сьогоднішнього чату) і, якщо дізнався щось довгострокове, збережи через remember.",
   check: "Оціни, що відбувається, і виріши, чи потрібно втрутитися зараз. Якщо ні — не викликай жодного інструмента.",
 };
 
 function tools(kind: Kind, s: Settings): BetaTool[] {
-  if (kind === "consolidate") return memoryTools;
+  if (kind === "consolidate" || kind === "reconcile") return memoryTools;
   const list: BetaTool[] = [];
   if (kind !== "chat") {
     list.push({
@@ -389,7 +415,7 @@ function supportsFallbacks(model: string): boolean {
 
 async function run(kind: Kind, s: Settings, active: Presence | null, event = false) {
   await ensureMemorySchema(sql);
-  const today = zoned(new Date(), s.timeZone).date;
+  const today = zoned(new Date(), s.timeZone).day;
   s = await effectiveRules(s, today);
   const memory = await describeMemory(sql, today);
   const context = await describeNow(s, active);
@@ -502,7 +528,8 @@ async function executeTool(
   switch (name) {
     case "send_message": {
       const kind = String(input.kind ?? "");
-      const text = String(input.text ?? "").trim();
+      // Деякі моделі (Gemini) пишуть переноси рядків як літерали «\n»
+      const text = String(input.text ?? "").replace(/\\n/g, "\n").trim();
       if (!["nudge", "ask", "plan", "review"].includes(kind)) throw new Error(`Невідомий kind: ${kind}`);
       if (!text) throw new Error("Порожнє повідомлення");
       const [sent] = await sql`
@@ -669,6 +696,9 @@ async function describeNow(s: Settings, active: Presence | null): Promise<string
   const out: string[] = [];
 
   out.push(`## Зараз: ${longDate(now, tz)} (${tz})`);
+  out.push(`День користувача триває з ${pad(DAY_START_HOUR)}:00 до ${pad(DAY_START_HOUR)}:00 наступного ранку: ` +
+    `усе з 00:00 до ${pad(DAY_START_HOUR)}:00 — це ще вечір попереднього дня, а «сьогодні» нижче рахується саме так. ` +
+    `Поточний день користувача: ${local.day}.`);
 
   const presence = await sql`
     select device_id::text as device_id, name, last_input_at, foreground_app from public.ft_presence order by name`;
@@ -676,7 +706,7 @@ async function describeNow(s: Settings, active: Presence | null): Promise<string
     ? `Активний пристрій: ${active.name} (у фокусі: ${active.foreground_app ?? "?"}).`
     : `Зараз користувач не за комп'ютером (введення не було понад ${ACTIVE_WINDOW_MINUTES} хв).`);
   for (const p of presence as unknown as Presence[]) {
-    out.push(`- ${p.name}: останнє введення ${p.last_input_at ? zoned(new Date(p.last_input_at), tz).hhmm + " " + dayLabel(new Date(p.last_input_at), tz, local.date) : "невідомо"}, у фокусі ${p.foreground_app ?? "?"}`);
+    out.push(`- ${p.name}: останнє введення ${p.last_input_at ? zoned(new Date(p.last_input_at), tz).hhmm + " " + dayLabel(new Date(p.last_input_at), tz, local.day) : "невідомо"}, у фокусі ${p.foreground_app ?? "?"}`);
   }
 
   const [focus] = await sql`select until, reason, apps from public.ft_focus where id = 1 and until > now()`;
@@ -688,13 +718,13 @@ async function describeNow(s: Settings, active: Presence | null): Promise<string
   out.push(await describeRecent(tz, presence as unknown as Presence[]));
 
   out.push("## Сьогодні на всіх пристроях");
-  out.push(await describeToday(local.date));
+  out.push(await describeToday(local.day));
 
   out.push("## Останні 7 днів (по днях: категорії й топ-3 програми)");
-  out.push(await describeWeek(local.date));
+  out.push(await describeWeek(local.day));
 
   out.push("## Задачі");
-  out.push(await describeTasks(tz, local.date));
+  out.push(await describeTasks(tz, local.day));
 
   out.push("## Обмеження");
   out.push(await describeRestrictions(sql));
@@ -702,7 +732,7 @@ async function describeNow(s: Settings, active: Presence | null): Promise<string
   out.push("## Повідомлення сьогодні (твої й користувача)");
   const today = await sql`
     select created_at, role, kind, text from public.ft_assistant_messages
-    where (created_at at time zone ${tz})::date = ${local.date}::date
+    where ((created_at at time zone ${tz}) - make_interval(hours => ${DAY_START_HOUR}))::date = ${local.day}::date
     order by id desc limit 12`;
   out.push(today.length === 0
     ? "(ще не було)"
@@ -743,20 +773,29 @@ async function describeToday(today: string): Promise<string> {
     select h.app_name, coalesce(p.category, 'Суміжні') as category,
            sum(h.total_seconds) as total, sum(h.active_seconds) as active
     from public.ft_hourly_usage h left join public.ft_programs p on p.identifier = h.app_name
-    where h.date = ${today}::date
+    where (h.date = ${today}::date and h.hour >= ${DAY_START_HOUR})
+       or (h.date = ${today}::date + 1 and h.hour < ${DAY_START_HOUR})
     group by h.app_name, p.category
     order by total desc`;
 
   // Хвилини присутності: біт m — байт m/8, біт m%8 (молодший перший); хвилина рахується
   // один раз, навіть якщо користувач був за кількома пристроями одночасно
-  const bitmaps = await sql`select minutes from public.ft_activity where date = ${today}::date`;
-  const merged = new Uint8Array(180);
+  // День користувача — з DAY_START_HOUR цієї дати до DAY_START_HOUR наступної
+  const bitmaps = await sql`
+    select (date - ${today}::date) as offset, minutes from public.ft_activity
+    where date in (${today}::date, ${today}::date + 1)`;
+  const merged = [new Uint8Array(180), new Uint8Array(180)];
   for (const b of bitmaps) {
+    const target = merged[Number(b.offset)];
     const bytes = b.minutes as Uint8Array;
-    for (let i = 0; i < merged.length && i < bytes.length; i++) merged[i] |= bytes[i];
+    for (let i = 0; i < target.length && i < bytes.length; i++) target[i] |= bytes[i];
   }
+  const boundary = DAY_START_HOUR * 60;
   let minutes = 0;
-  for (const byte of merged) for (let bit = 0; bit < 8; bit++) if (byte & (1 << bit)) minutes++;
+  for (let m = 0; m < 1440; m++) {
+    if (m >= boundary && merged[0][m >> 3] & (1 << (m & 7))) minutes++;
+    if (m < boundary && merged[1][m >> 3] & (1 << (m & 7))) minutes++;
+  }
 
   const lines = [`Час за комп'ютером: ${duration(minutes * 60)}`];
   const byCategory = new Map<string, number>();
@@ -772,10 +811,12 @@ async function describeToday(today: string): Promise<string> {
 
 async function describeWeek(today: string): Promise<string> {
   const rows = await sql`
-    select h.date::text as date, h.app_name, coalesce(p.category, 'Суміжні') as category, sum(h.total_seconds) as total
-    from public.ft_hourly_usage h left join public.ft_programs p on p.identifier = h.app_name
-    where h.date >= ${today}::date - 7 and h.date < ${today}::date
-    group by h.date, h.app_name, p.category`;
+    select d.day::text as date, h.app_name, coalesce(p.category, 'Суміжні') as category, sum(h.total_seconds) as total
+    from public.ft_hourly_usage h left join public.ft_programs p on p.identifier = h.app_name,
+      lateral (select (h.date + make_interval(hours => h.hour - ${DAY_START_HOUR}))::date as day) d
+    where h.date >= ${today}::date - 7 and h.date <= ${today}::date
+      and d.day >= ${today}::date - 7 and d.day < ${today}::date
+    group by d.day, h.app_name, p.category`;
   if (rows.length === 0) return "(немає даних)\n";
 
   const days = new Map<string, { app: string; category: string; total: number }[]>();
@@ -807,7 +848,7 @@ async function describeTasks(tz: string, today: string): Promise<string> {
 
   const open = tasks.filter((t) => !t.data.completed);
   const doneToday = tasks.filter((t) =>
-    t.data.completed && zoned(new Date(t.updated_at), tz).date === today).length;
+    t.data.completed && zoned(new Date(t.updated_at), tz).day === today).length;
 
   const lines = [`Навички: ${[...skills.values()].join(", ") || "(немає)"}`];
   lines.push(`Виконано сьогодні: ${doneToday}. Відкриті:`);
@@ -850,10 +891,18 @@ function zoned(date: Date, tz: string) {
   const d = `${parts.year}-${parts.month}-${parts.day}`;
   return {
     date: d,
+    // Дата «дня користувача» (див. DAY_START_HOUR)
+    day: Number(parts.hour) >= DAY_START_HOUR ? d : previousDate(d),
     hour: Number(parts.hour),
     hhmm: `${parts.hour}:${parts.minute}`,
     iso: `${d}T${parts.hour}:${parts.minute}:${parts.second}`,
   };
+}
+
+function previousDate(date: string): string {
+  const t = new Date(`${date}T00:00:00Z`);
+  t.setUTCDate(t.getUTCDate() - 1);
+  return t.toISOString().slice(0, 10);
 }
 
 function longDate(date: Date, tz: string): string {
@@ -870,7 +919,7 @@ function longDate(date: Date, tz: string): string {
 }
 
 function dayLabel(date: Date, tz: string, today: string): string {
-  const d = zoned(date, tz).date;
+  const d = zoned(date, tz).day;
   return d === today ? "сьогодні" : `${d.slice(8, 10)}.${d.slice(5, 7)}`;
 }
 
