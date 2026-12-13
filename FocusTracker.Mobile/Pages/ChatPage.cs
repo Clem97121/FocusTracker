@@ -18,6 +18,7 @@ public class ChatPage : ContentPage
     private readonly CollectionView _list;
     private readonly Entry _input = new() { Placeholder = "Напишіть Коучу…", ReturnType = ReturnType.Send };
     private readonly Button _send = new() { Text = "➤", WidthRequest = 56 };
+    private readonly Button _photo = new() { Text = "📷", WidthRequest = 56 };
     private readonly Button _whatNow = new() { Text = "Що мені зараз робити?" };
     private readonly Label _status = new() { TextColor = Colors.Gray, FontSize = 13 };
     private long _lastId;
@@ -54,6 +55,7 @@ public class ChatPage : ContentPage
         _send.Clicked += async (_, _) => await SendAsync(_input.Text);
         _input.Completed += async (_, _) => await SendAsync(_input.Text);
         _whatNow.Clicked += async (_, _) => await SendAsync("Що мені зараз робити?");
+        _photo.Clicked += async (_, _) => await SendPhotoAsync();
 
         var grid = new Grid
         {
@@ -66,8 +68,8 @@ public class ChatPage : ContentPage
         grid.Add(new Grid
         {
             ColumnSpacing = 8,
-            ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) },
-            Children = { _input, _send.Column(1) },
+            ColumnDefinitions = { new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) },
+            Children = { _photo, _input.Column(1), _send.Column(2) },
         }, 0, 2);
         Content = grid;
     }
@@ -133,18 +135,66 @@ public class ChatPage : ContentPage
         }
     }
 
-    private async Task SendAsync(string? text)
+    // Фото їжі (чи будь-чого) для Коуча; текст з поля вводу йде підписом
+    private async Task SendPhotoAsync()
+    {
+        if (_sending) return;
+        var source = await DisplayActionSheetAsync("Фото для Коуча", "Скасувати", null, "Камера", "Галерея");
+        if (source is not ("Камера" or "Галерея")) return;
+        try
+        {
+            // Зменшене фото: моделі вистачає 1024 px, а база не роздувається
+            var options = new MediaPickerOptions { MaximumWidth = 1024, MaximumHeight = 1024, CompressionQuality = 75, RotateImage = true };
+            FileResult? file;
+            if (source == "Камера")
+            {
+                if (!MediaPicker.Default.IsCaptureSupported)
+                {
+                    _status.Text = "Камера недоступна на цьому телефоні.";
+                    return;
+                }
+                file = await MediaPicker.Default.CapturePhotoAsync(options);
+            }
+            else
+            {
+                file = (await MediaPicker.Default.PickPhotosAsync(new MediaPickerOptions
+                {
+                    MaximumWidth = 1024, MaximumHeight = 1024, CompressionQuality = 75, RotateImage = true, SelectionLimit = 1,
+                })).FirstOrDefault();
+            }
+            if (file == null) return;
+
+            await using var stream = await file.OpenReadAsync();
+            using var memory = new MemoryStream();
+            await stream.CopyToAsync(memory);
+            var bytes = memory.ToArray();
+            // Камера в .NET 10 інколи віддає PNG замість JPEG — тип беремо з самих байтів
+            var mime = bytes.Length > 4 && bytes[0] == 0x89 && bytes[1] == 0x50 ? "image/png" : "image/jpeg";
+            var caption = _input.Text?.Trim();
+            await SendAsync(string.IsNullOrEmpty(caption) ? "📷 Фото" : $"📷 {caption}", $"data:{mime};base64,{Convert.ToBase64String(bytes)}");
+        }
+        catch (PermissionException)
+        {
+            _status.Text = "Немає дозволу на камеру: увімкніть його в налаштуваннях телефона.";
+        }
+        catch (Exception ex)
+        {
+            _status.Text = $"Не вдалося додати фото: {ex.Message}";
+        }
+    }
+
+    private async Task SendAsync(string? text, string? image = null)
     {
         text = text?.Trim();
         if (string.IsNullOrEmpty(text) || _sending) return;
 
         _sending = true;
-        _send.IsEnabled = _whatNow.IsEnabled = false;
+        _send.IsEnabled = _whatNow.IsEnabled = _photo.IsEnabled = false;
         _input.Text = "";
         _status.Text = "Думаю…";
         try
         {
-            var id = await _client.SendAsync(text);
+            var id = await _client.SendAsync(text, image);
             await PollAsync();
             var processed = await _client.WaitProcessedAsync(id, TimeSpan.FromSeconds(90));
             _status.Text = processed == null
@@ -159,7 +209,7 @@ public class ChatPage : ContentPage
         finally
         {
             _sending = false;
-            _send.IsEnabled = _whatNow.IsEnabled = true;
+            _send.IsEnabled = _whatNow.IsEnabled = _photo.IsEnabled = true;
         }
     }
 

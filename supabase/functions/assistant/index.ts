@@ -11,6 +11,7 @@
 
 import Anthropic from "npm:@anthropic-ai/sdk@0.128.0";
 import type {
+  BetaContentBlockParam,
   BetaMessage,
   BetaMessageParam,
   BetaTextBlockParam,
@@ -27,6 +28,7 @@ import {
 import type { Escalation } from "./escalation.ts";
 import { describeRestrictions, entityTools, executeEntityTool } from "./entities.ts";
 import { classifyDue, classifyNewPrograms, ensureProgramsSchema, executeProgramTool, programTools } from "./programs.ts";
+import { bodyTools, describeBody, ensureBodySchema, executeBodyTool } from "./body.ts";
 import { CONSOLIDATE_TASK, RECONCILE_TASK, describeMemory, ensureMemorySchema, executeMemoryTool, journalTool, memoryTools } from "./memory.ts";
 
 // Від імені асистента пишуться задачі в ft_entities (updated_by). Пристрої завантажують
@@ -36,6 +38,7 @@ const FOCUS_TRACKER_APP = "focustracker.app";
 const MAX_FOCUS_MINUTES = 180;
 const ACTIVE_WINDOW_MINUTES = 10;
 const MAX_TOOL_ROUNDS = 6;
+const MAX_IMAGES_IN_CHAT = 2;
 // День користувача — з 06:00 до 06:00: він лягає після півночі й прокидається ближче до обіду,
 // тож ігри о 2-й ночі належать до вчорашнього дня, а не до нового
 const DAY_START_HOUR = 6;
@@ -171,6 +174,7 @@ async function tick(): Promise<string> {
     if (!settings?.enabled) return "disabled";
     await ensureMemorySchema(sql);
     await ensureProgramsSchema(sql);
+    await ensureBodySchema(sql);
 
     const now = new Date();
     const local = zoned(now, settings.timeZone);
@@ -322,6 +326,11 @@ function systemPrompt(name: string): string {
   закриття FocusTracker чи вимкнення блокування на телефоні під час фокусу. Реагуй одразу, коротко й прямо:
   назви, що сталося, спитай чому і що далі. Без моралізаторства; за потреби — новий фокус-режим.
   Такі випадки варто згадати в підсумку дня.
+- Ти знаєш, як він спить і що їсть (розділи «Сон» і «Їжа сьогодні»). Коли він пише чи надсилає фото їжі —
+  запиши через log_meal (калорії й білок оціни приблизно, без лекцій) і коротко відповідай. Якщо він каже, коли ліг
+  і встав, — log_sleep. Оцінка сну за неактивністю пристроїв може помилятися; якщо вона дивна — спитай.
+  Зв'язуй це з днем: мало сну чи не їв до вечора — це пояснює млявість, тож порада «поїж» чи «ляж раніше»
+  інколи корисніша за ще одне нагадування про ціль. Але не нав'язуйся: не питай про їжу частіше ніж раз на день.
 - Якщо користувач нарешті відповів після ігнору — без докорів, просто продовжуй.
 - Пиши тією мовою, якою користувач написав свої цілі.`;
 }
@@ -350,7 +359,7 @@ const TASKS: Record<Exclude<Kind, "chat">, string> = {
   consolidate: CONSOLIDATE_TASK,
   reconcile: RECONCILE_TASK,
   plan: "Почалися продуктивні години. Коротко привітайся і запропонуй план на сьогодні: 2–4 конкретні кроки під цілі з урахуванням задач. Надішли його через send_message з kind = plan.",
-  review: "Продуктивні години закінчились. Чесно й коротко підсумуй день: що зроблено для цілей, що ні, і одна порада на завтра. Надішли через send_message з kind = review. Потім запиши день у щоденник через write_journal (з урахуванням сьогоднішнього чату) і, якщо дізнався щось довгострокове, збережи через remember.",
+  review: "Продуктивні години закінчились. Чесно й коротко підсумуй день: що зроблено для цілей, що ні, і одна порада на завтра. Надішли через send_message з kind = review. Потім запиши день у щоденник через write_journal (з урахуванням сьогоднішнього чату, а також сну й їжі, якщо про них щось відомо) і, якщо дізнався щось довгострокове, збережи через remember.",
   check: "Оціни, що відбувається, і виріши, чи потрібно втрутитися зараз. Якщо ні — не викликай жодного інструмента.",
   offhours: "Зараз особистий час поза продуктивними годинами. Відпочинок — нормально, тож не нагадуй про цілі й план. " +
     "Перевір лише одне: чи не порушує він зараз своє правило (див. «Правила користувача» і скільки продуктивного часу вже є сьогодні). " +
@@ -424,6 +433,7 @@ function tools(kind: Kind, s: Settings): BetaTool[] {
   list.push(...entityTools);
   if (kind === "chat") list.push(...programTools);
   list.push(...memoryTools);
+  if (kind === "chat" || kind === "review") list.push(...bodyTools);
   if (kind === "review") list.push(journalTool);
   return list;
 }
@@ -446,6 +456,7 @@ function supportsFallbacks(model: string): boolean {
 
 async function run(kind: Kind, s: Settings, active: Presence | null, event = false) {
   await ensureMemorySchema(sql);
+  await ensureBodySchema(sql);
   const today = zoned(new Date(), s.timeZone).day;
   s = await effectiveRules(s, today);
   const memory = await describeMemory(sql, today);
@@ -571,22 +582,39 @@ async function create(params: MessageCreateParamsNonStreaming): Promise<BetaMess
 // ставимо в кінець: між ними й відповіддю могло з'явитися нагадування з перевірки.
 async function chatHistory(): Promise<BetaMessageParam[]> {
   const rows = await sql`
-    select role, kind, text, status from (
-      select id, role, kind, text, status from public.ft_assistant_messages
+    select id, role, kind, text, status, image is not null as has_image from (
+      select id, role, kind, text, status, image from public.ft_assistant_messages
       order by id desc limit 30
     ) m order by status = 'pending', id`;
 
-  const merged: { role: "user" | "assistant"; text: string }[] = [];
+  // Зображення дорогі: моделі показуємо лише останні кілька фото, решта — позначка «[фото]»
+  const withImages = rows.filter((r) => r.has_image).map((r) => r.id).slice(-MAX_IMAGES_IN_CHAT);
+  const images = new Map<string, string>();
+  if (withImages.length > 0) {
+    for (const r of await sql`select id, image from public.ft_assistant_messages where id in ${sql(withImages)}`) {
+      images.set(String(r.id), String(r.image));
+    }
+  }
+
+  const merged: { role: "user" | "assistant"; blocks: BetaContentBlockParam[] }[] = [];
   for (const row of rows) {
     const role = row.role === "user" ? "user" : "assistant";
     const text = row.kind === "chat" ? row.text : `[${row.kind}] ${row.text}`;
+    const blocks: BetaContentBlockParam[] = [];
+    const image = images.get(String(row.id));
+    // Телефон зберігає фото як data URL: data:image/jpeg;base64,…
+    const photo = image ? /^data:(image\/(?:jpeg|png|webp));base64,(.+)$/s.exec(image) : null;
+    if (photo) {
+      blocks.push({ type: "image", source: { type: "base64", media_type: photo[1] as "image/jpeg", data: photo[2] } });
+    }
+    blocks.push({ type: "text", text: row.has_image && !photo ? `[фото, вже не показується] ${text}` : text });
     const last = merged.at(-1);
-    if (last && last.role === role) last.text += "\n\n" + text;
-    else merged.push({ role, text });
+    if (last && last.role === role) last.blocks.push(...blocks);
+    else merged.push({ role, blocks });
   }
   while (merged.length > 0 && merged[0].role !== "user") merged.shift();
   if (merged.at(-1)?.role !== "user") return [];
-  return merged.map((m) => ({ role: m.role, content: m.text }));
+  return merged.map((m) => ({ role: m.role, content: m.blocks }));
 }
 
 // ===================== Інструменти =====================
@@ -640,7 +668,7 @@ async function executeTool(
     }
     default: {
       const result = await executeEntityTool(sql, name, input) ?? await executeProgramTool(sql, name, input)
-        ?? await executeMemoryTool(sql, name, input, today);
+        ?? await executeMemoryTool(sql, name, input, today) ?? await executeBodyTool(sql, name, input, s.timeZone, today);
       if (result !== null) return result;
       throw new Error(`Невідомий інструмент ${name}`);
     }
@@ -792,6 +820,8 @@ async function describeNow(s: Settings, active: Presence | null): Promise<string
 
   out.push("## Останні 7 днів (по днях: категорії й топ-3 програми)");
   out.push(await describeWeek(local.day));
+
+  out.push(await describeBody(sql, tz, local.day));
 
   out.push("## Задачі");
   out.push(await describeTasks(tz, local.day));
