@@ -55,12 +55,15 @@ export async function ensureBodySchema(sql: Sql) {
 
 // ===================== Контекст =====================
 
-export async function describeBody(sql: Sql, tz: string, today: string): Promise<string> {
+// dayOf — до якого дня користувача належить локальний момент «YYYY-MM-DDTHH:MM» (див. day.ts)
+export async function describeBody(
+  sql: Sql, tz: string, today: string, dayOf: (local: string) => string | null,
+): Promise<string> {
   await ensureBodySchema(sql);
   return `## Сон (останні ночі; дата — день пробудження)
 ${await describeSleep(sql, tz, today)}
 ## Їжа сьогодні
-${await describeMeals(sql, tz, today)}`;
+${await describeMeals(sql, tz, today, dayOf)}`;
 }
 
 async function describeSleep(sql: Sql, tz: string, today: string): Promise<string> {
@@ -138,13 +141,16 @@ export function estimateSleep(
   return best;
 }
 
-async function describeMeals(sql: Sql, tz: string, today: string): Promise<string> {
-  const rows = await sql`
+async function describeMeals(
+  sql: Sql, tz: string, today: string, dayOf: (local: string) => string | null,
+): Promise<string> {
+  // Їжа після півночі до сну — ще вчорашній день (день починається з пробудження)
+  const rows = (await sql`
     select id, to_char(at at time zone ${tz}, 'HH24:MI') as time, description, kcal, protein_g, from_photo,
-           ((at at time zone ${tz}) - interval '6 hours')::date::text as day
+           to_char(at at time zone ${tz}, 'YYYY-MM-DD"T"HH24:MI') as local
     from public.ft_meals
-    where ((at at time zone ${tz}) - interval '6 hours')::date between ${addDays(today, -3)}::date and ${today}::date
-    order by at`;
+    where (at at time zone ${tz})::date between ${addDays(today, -4)}::date and ${addDays(today, 1)}::date
+    order by at`).map((r) => ({ ...r, day: dayOf(r.local as string) }) as Record<string, unknown>);
   const todayRows = rows.filter((r) => r.day === today);
   const lines = todayRows.map((r) =>
     `- #${r.id} ${r.time} ${r.description}${r.kcal ? `, ~${r.kcal} ккал` : ""}${r.protein_g ? `, білок ~${r.protein_g} г` : ""}${r.from_photo ? " (з фото)" : ""}`);
