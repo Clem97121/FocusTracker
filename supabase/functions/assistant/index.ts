@@ -31,6 +31,7 @@ import { classifyDue, classifyNewPrograms, ensureProgramsSchema, executeProgramT
 import { describeReceipts, executeReceiptTool, receiptTools } from "./receipts.ts";
 import { bodyTools, describeBody, ensureBodySchema, executeBodyTool } from "./body.ts";
 import { type UserDay, userDay } from "./day.ts";
+import { describeLongTerm, ensureHistorySchema, executeHistoryTool, historyTools, refreshDays, summarizeNext, summaryDue } from "./history.ts";
 import { CONSOLIDATE_TASK, RECONCILE_TASK, describeMemory, ensureMemorySchema, executeMemoryTool, journalTool, memoryTools } from "./memory.ts";
 
 // Від імені асистента пишуться задачі в ft_entities (updated_by). Пристрої завантажують
@@ -179,6 +180,8 @@ async function tick(): Promise<string> {
     const local = zoned(now, settings.timeZone);
     // День користувача — від пробудження (див. day.ts)
     const today = (await userDay(sql, settings.timeZone)).day;
+    // Цифри завершених днів для довгострокової пам'яті: лише SQL, раз на годину (history.ts)
+    await refreshDays(sql, settings.timeZone, today);
     const productive = local.hour >= settings.fromHour && local.hour < settings.toHour;
     const [state] = await sql`
       select plan_date::text as plan_date, review_date::text as review_date, last_check_at,
@@ -226,6 +229,11 @@ async function tick(): Promise<string> {
       await sql`update public.ft_assistant_state set consolidated_date = ${today}::date where id = 1`;
       await run("consolidate", settings, active);
       return "consolidate";
+    }
+    // Коли більше нічого робити — підсумок завершеного тижня, місяця чи року для довгострокової пам'яті
+    if (await summaryDue(sql, today)) {
+      const period = await summarizeNext(sql, settings.model || "claude-opus-5-5", goals, create, today);
+      return `summary ${period ?? "-"}`;
     }
     // Коли більше нічого робити — розкласти нові програми за категоріями й сховати службові
     if (await classifyDue(sql)) {
@@ -312,7 +320,9 @@ function systemPrompt(name: string): string {
 - Ти поступово пізнаєш користувача. Важливе довгострокове (факти про нього, що працює, що ні,
   домовленості) зберігай через remember у відповідний розділ профілю; якщо щось застаріло або
   він просить забути — виправ через rewrite_profile_section. Дрібниці дня в профіль не пиши.
-  Про минулі дні, яких немає в контексті, шукай через search_journal.
+  Ти знаєш його історію за місяці (розділ «Довгострокова картина»): оцінюй день і тиждень відносно його звичайної
+  норми й трендів, а не лише останніх 7 днів. Про минулі події шукай через search_journal, цифри за будь-який
+  період чи програму («скільки я грав у жовтні», «як змінився сон за пів року») — через query_history.
 - Домовленості з іншими людьми (гра з друзями, які на нього чекають, зустріч, сім'я) поважай: не зривай їх
   фокус-режимом і не змушуй підводити людей. Якщо через таку домовленість правило не виконано — прийми це,
   але домовся про чесну компенсацію (напр. +1 година продуктивного часу завтра чи 30 хвилин зараз перед грою)
@@ -373,7 +383,8 @@ const TASKS: Record<Exclude<Kind, "chat">, string> = {
 };
 
 function tools(kind: Kind, s: Settings): BetaTool[] {
-  if (kind === "consolidate" || kind === "reconcile") return memoryTools;
+  if (kind === "consolidate") return [...memoryTools, ...historyTools];
+  if (kind === "reconcile") return memoryTools;
   const list: BetaTool[] = [];
   if (kind !== "chat") {
     list.push({
@@ -437,7 +448,7 @@ function tools(kind: Kind, s: Settings): BetaTool[] {
   }
   list.push(...entityTools);
   if (kind === "chat") list.push(...programTools);
-  list.push(...memoryTools);
+  list.push(...memoryTools, ...historyTools);
   if (kind === "chat" || kind === "review") list.push(...bodyTools, ...receiptTools);
   if (kind === "review") list.push(journalTool);
   return list;
@@ -465,7 +476,8 @@ async function run(kind: Kind, s: Settings, active: Presence | null, event = fal
   const day = await userDay(sql, s.timeZone);
   const today = day.day;
   s = await effectiveRules(s, today);
-  const memory = await describeMemory(sql, today);
+  await ensureHistorySchema(sql);
+  const memory = await describeMemory(sql, today) + "\n\n" + await describeLongTerm(sql, today);
   let context = await describeNow(s, active, day);
 
   // Ескалація рахується кодом, а не моделлю: див. escalation.ts
@@ -677,7 +689,8 @@ async function executeTool(
     }
     default: {
       const result = await executeEntityTool(sql, name, input) ?? await executeProgramTool(sql, name, input)
-        ?? await executeMemoryTool(sql, name, input, today) ?? await executeBodyTool(sql, name, input, s.timeZone, today) ?? await executeReceiptTool(name, input, today);
+        ?? await executeMemoryTool(sql, name, input, today)
+        ?? await executeHistoryTool(sql, name, input, s.timeZone) ?? await executeBodyTool(sql, name, input, s.timeZone, today) ?? await executeReceiptTool(name, input, today);
       if (result !== null) return result;
       throw new Error(`Невідомий інструмент ${name}`);
     }
