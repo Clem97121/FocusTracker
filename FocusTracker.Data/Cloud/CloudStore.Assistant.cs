@@ -22,15 +22,28 @@ namespace FocusTracker.Data.Cloud
     {
         public const string CronJobName = "ft-assistant";
 
-        public async Task UploadAssistantSettingsAsync(string json, CancellationToken token = default)
+        // Записує спільні налаштування й повертає час зміни за годинником сервера
+        public async Task<DateTime> UploadAssistantSettingsAsync(string json, CancellationToken token = default)
         {
             await using var connection = await OpenAsync(token);
             await using var command = new NpgsqlCommand("""
                 insert into public.ft_assistant_settings (id, data, updated_at) values (1, @data::jsonb, now())
-                on conflict (id) do update set data = excluded.data, updated_at = now();
+                on conflict (id) do update set data = excluded.data, updated_at = now()
+                returning updated_at;
                 """, connection);
             command.Parameters.AddWithValue("data", json);
-            await command.ExecuteNonQueryAsync(token);
+            return (DateTime)(await command.ExecuteScalarAsync(token))!;
+        }
+
+        // Спільні налаштування з хмари; null — їх ще ніхто не записав
+        public async Task<(string Json, DateTime UpdatedAtUtc)?> GetAssistantSettingsAsync(CancellationToken token = default)
+        {
+            await using var connection = await OpenAsync(token);
+            await using var command = new NpgsqlCommand(
+                "select data::text, updated_at from public.ft_assistant_settings where id = 1;", connection);
+            await using var reader = await command.ExecuteReaderAsync(token);
+            if (!await reader.ReadAsync(token)) return null;
+            return (reader.GetString(0), reader.GetDateTime(1));
         }
 
         public async Task UpsertPresenceAsync(Guid deviceId, string name, DateTime lastInputUtc, string? foregroundApp,

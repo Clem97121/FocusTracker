@@ -23,7 +23,32 @@ namespace FocusTracker.Data.Cloud
             enabled = s.JarvisEnabled,
             timeZone = IanaId(timeZone),
             name = AssistantInfo.Name,
+            // Не потрібне функції, але спільне для всіх ПК
+            idleMinutes = s.IdleThresholdMinutes,
         }, Json);
+
+        // Зворотне до ToJson: переносить спільні налаштування з хмари в локальні.
+        // Відсутні в JSON поля (старіші версії) лишає як є.
+        public static void Apply(AppSettings s, string json)
+        {
+            using var doc = JsonDocument.Parse(json);
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object) return;
+
+            string? Str(string name) => root.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+            int? Int(string name) => root.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var i) ? i : null;
+            bool? Bool(string name) => root.TryGetProperty(name, out var v) && v.ValueKind is JsonValueKind.True or JsonValueKind.False ? v.GetBoolean() : null;
+
+            s.Goals = Str("goals") ?? s.Goals;
+            s.JarvisRules = Str("rules") ?? s.JarvisRules;
+            s.ProductiveFromHour = Int("fromHour") ?? s.ProductiveFromHour;
+            s.ProductiveToHour = Int("toHour") ?? s.ProductiveToHour;
+            s.JarvisCheckMinutes = Int("checkMinutes") ?? s.JarvisCheckMinutes;
+            s.JarvisMayStartFocus = Bool("mayStartFocus") ?? s.JarvisMayStartFocus;
+            s.JarvisModel = Str("model") is { Length: > 0 } model ? model : s.JarvisModel;
+            s.JarvisEnabled = Bool("enabled") ?? s.JarvisEnabled;
+            s.IdleThresholdMinutes = Int("idleMinutes") ?? s.IdleThresholdMinutes;
+        }
 
         // Функція працює з IANA-зонами (Europe/Kyiv), а Windows дає свої (FLE Standard Time)
         public static string IanaId(TimeZoneInfo timeZone)
