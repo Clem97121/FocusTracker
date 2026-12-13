@@ -6,6 +6,7 @@ using System.Windows.Media;
 using FocusTracker.App.Views;
 using FocusTracker.Domain;
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Windows.Interop;
 
@@ -14,10 +15,28 @@ namespace FocusTracker.App
 {
     public partial class MainWindow : Window
     {
-       public MainWindow()
+        // Розділ меню: заголовок і вкладки (назва + як створити сторінку)
+        private record Section(string Title, (string Tab, Func<UserControl> Create)[] Tabs);
+
+        private static Section S(string title, params (string Tab, Func<UserControl> Create)[] tabs) => new(title, tabs);
+
+        private readonly Dictionary<RadioButton, Section> _sections;
+        private Section? _current;
+
+        public MainWindow()
         {
             InitializeComponent();
-            JarvisButton.ToolTip = AssistantInfo.Name;
+
+            _sections = new()
+            {
+                [NavToday] = S("Сьогодні", ("", () => new TodayPage())),
+                [NavStats] = S("Статистика", ("", () => new StatsPage())),
+                [NavApps] = S("Застосунки", ("Програми", () => new ProgramsPage()), ("Обмеження", () => new RestrictionsPage())),
+                [NavTasks] = S("Задачі й навички", ("Задачі", () => new TasksPage()), ("Навички", () => new SkillsPage())),
+                [NavCoach] = S(AssistantInfo.Name, ("Чат", () => new JarvisPage()), ("Що я про тебе знаю", () => new CoachMemoryPage())),
+                [NavSettings] = S("Налаштування", ("", () => new SettingsPage())),
+            };
+            NavCoach.Content = AssistantInfo.Name;
 
             SourceInitialized += (s, e) =>
             {
@@ -25,13 +44,7 @@ namespace FocusTracker.App
                 HwndSource.FromHwnd(hwnd).AddHook(WindowProc);
             };
 
-
-            // Устанавливаем контент и заголовок
-            MainContent.Content = new StatsPage();
-            SetPageTitle("Статистика");
-
-            // Подсвечиваем кнопку статистики
-            HighlightNavButton(StatsButton);
+            NavToday.IsChecked = true;
 
             SizeChanged += (s, e) =>
             {
@@ -44,24 +57,54 @@ namespace FocusTracker.App
             };
         }
 
-
-        private Button _currentNavButton;
-
-        private void HighlightNavButton(Button button)
+        private void Nav_Checked(object sender, RoutedEventArgs e)
         {
-            if (_currentNavButton != null)
-            {
-                _currentNavButton.Tag = null; // сбросим активность
-            }
-
-            button.Tag = "active"; // активная
-            _currentNavButton = button;
+            if (_sections != null && sender is RadioButton nav && _sections.TryGetValue(nav, out var section))
+                ShowSection(section, 0);
         }
 
-
-        private void SetPageTitle(string title)
+        private void ShowSection(Section section, int tab)
         {
-            PageTitleTextBlock.Text = title;
+            _current = section;
+            PageTitleTextBlock.Text = section.Title;
+            SectionTabs.Children.Clear();
+            if (section.Tabs.Length > 1)
+            {
+                for (var i = 0; i < section.Tabs.Length; i++)
+                {
+                    var index = i;
+                    var button = new RadioButton
+                    {
+                        Content = section.Tabs[i].Tab,
+                        Style = (Style)FindResource("SectionTabStyle"),
+                        IsChecked = i == tab,
+                    };
+                    button.Checked += (_, _) => { if (_current == section) MainContent.Content = section.Tabs[index].Create(); };
+                    SectionTabs.Children.Add(button);
+                }
+            }
+            MainContent.Content = section.Tabs[tab].Create();
+        }
+
+        // Перейти до розділу з коду (з головної, з повідомлення Коуча)
+        public void Navigate(string section, int tab = 0)
+        {
+            var nav = section switch
+            {
+                "stats" => NavStats,
+                "apps" => NavApps,
+                "tasks" => NavTasks,
+                "coach" => NavCoach,
+                "settings" => NavSettings,
+                _ => NavToday,
+            };
+            if (nav.IsChecked == true && _sections[nav] == _current)
+                ShowSection(_current, tab);
+            else
+            {
+                nav.IsChecked = true; // Nav_Checked покаже вкладку 0
+                if (tab != 0) ShowSection(_sections[nav], tab);
+            }
         }
 
         private void Minimize_Click(object sender, RoutedEventArgs e)
@@ -97,41 +140,6 @@ namespace FocusTracker.App
                 DragMove();
         }
 
-        private void ShowStatsPage(object sender, RoutedEventArgs e)
-        {
-            MainContent.Content = new StatsPage();
-            SetPageTitle("Статистика");
-            HighlightNavButton((Button)sender);
-        }
-
-        private void ShowSkillsPage(object sender, RoutedEventArgs e)
-        {
-            MainContent.Content = new SkillsPage();
-            SetPageTitle("Навички");
-            HighlightNavButton((Button)sender);
-        }
-
-        private void ShowTasksPage(object sender, RoutedEventArgs e)
-        {
-            MainContent.Content = new TasksPage();
-            SetPageTitle("Завдання");
-            HighlightNavButton((Button)sender);
-        }
-
-        private void ShowRestrictionsPage(object sender, RoutedEventArgs e)
-        {
-            MainContent.Content = new RestrictionsPage();
-            SetPageTitle("Обмеження");
-            HighlightNavButton((Button)sender);
-        }
-
-        private void ShowProgramsPage(object sender, RoutedEventArgs e)
-        {
-            MainContent.Content = new ProgramsPage();
-            SetPageTitle("Застосунки");
-            HighlightNavButton((Button)sender);
-        }
-
         public void ShowUpdateBanner(string version)
         {
             UpdateBannerText.Text = $"Доступна нова версія {version}. Застосунок перезапуститься на кілька секунд.";
@@ -155,11 +163,11 @@ namespace FocusTracker.App
             }
         }
 
-        private void ShowJarvisPage(object sender, RoutedEventArgs e)
+        // Відкрити чат Коуча з готовим текстом у полі введення
+        public void OpenCoachWith(string text)
         {
-            MainContent.Content = new JarvisPage();
-            SetPageTitle(AssistantInfo.Name);
-            HighlightNavButton((Button)sender);
+            Navigate("coach");
+            (MainContent.Content as JarvisPage)?.Prefill(text);
         }
 
         // Відкрити вікно на сторінці асистента (з повідомлення в кутку)
@@ -168,14 +176,7 @@ namespace FocusTracker.App
             Show();
             WindowState = WindowState.Normal;
             Activate();
-            ShowJarvisPage(JarvisButton, new RoutedEventArgs());
-        }
-
-        private void ShowSettingsPage(object sender, RoutedEventArgs e)
-        {
-            MainContent.Content = new SettingsPage();
-            SetPageTitle("Налаштування");
-            HighlightNavButton((Button)sender);
+            Navigate("coach");
         }
 
         private const int WM_NCHITTEST = 0x0084;
