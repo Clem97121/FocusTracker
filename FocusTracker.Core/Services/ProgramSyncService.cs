@@ -1,4 +1,5 @@
-﻿using FocusTracker.Domain.Interfaces;
+using FocusTracker.Domain;
+using FocusTracker.Domain.Interfaces;
 using FocusTracker.Domain.Models;
 using FocusTracker.Core.Helpers;
 using System;
@@ -43,16 +44,9 @@ namespace FocusTracker.Core.Services
                     string displayName = _resolver.Resolve(id, exePath);
                     byte[]? icon = exePath != null ? IconExtractor.GetIconBytes(exePath) : null;
 
-                    var program = new TrackedProgram
-                    {
-                        Identifier = id,
-                        Name = id,
-                        DisplayName = displayName,
-                        IconBytes = icon,
-                        Category = "Суміжні",
-                        IsTracked = true,
-                        IsHidden = false
-                    };
+                    var program = ProgramDefaults.Create(id);
+                    program.DisplayName = displayName;
+                    program.IconBytes = icon;
 
                     await _programService.AddAsync(program);
                 }

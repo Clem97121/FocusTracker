@@ -1,3 +1,4 @@
+using FocusTracker.Domain;
 using System.Text.Json;
 using FocusTracker.Domain.Models;
 using Microsoft.EntityFrameworkCore;
@@ -144,7 +145,7 @@ namespace FocusTracker.Data.Cloud
             {
                 if (!programs.TryGetValue(identifier, out var program))
                 {
-                    program = new TrackedProgram { Name = identifier, Identifier = identifier, Category = "Суміжні", IsTracked = true };
+                    program = ProgramDefaults.Create(identifier);
                     db.TrackedPrograms.Add(program);
                     programs[identifier] = program;
                 }
