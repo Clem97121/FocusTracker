@@ -42,10 +42,12 @@ namespace FocusTracker.App.Views
                 _ = LoadHistoryAsync();
 
             _cloud.MessageReceived += OnMessage;
+            _cloud.SettingsPulled += OnSettingsPulled;
             _focus.Changed += OnFocusChanged;
             Unloaded += (_, _) =>
             {
                 _cloud.MessageReceived -= OnMessage;
+                _cloud.SettingsPulled -= OnSettingsPulled;
                 _focus.Changed -= OnFocusChanged;
             };
 
@@ -99,6 +101,14 @@ namespace FocusTracker.App.Views
                 StatusText.Text = $"Не вдалося завантажити розмову з хмари: {ex.Message}";
             }
         }
+
+        // Коуча могли увімкнути на іншому пристрої — тоді й тут показуємо спільну розмову
+        private void OnSettingsPulled() => Dispatcher.Invoke(() =>
+        {
+            UpdateStatus();
+            if (_cloud.IsActive && Chat.Count == 0)
+                _ = LoadHistoryAsync();
+        });
 
         private void OnFocusChanged() => Dispatcher.Invoke(UpdateStatus);
 

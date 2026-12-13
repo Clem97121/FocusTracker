@@ -73,7 +73,6 @@ namespace FocusTracker.App.Jarvis
             var functionUrl = SupabaseProject.GetFunctionUrl(connection)
                 ?? throw new InvalidOperationException("Не вдалося визначити проєкт Supabase з рядка підключення. Потрібен Session pooler (користувач postgres.<ref>).");
             await store.SetupAssistantAsync(functionUrl, token);
-            await store.UploadAssistantSettingsAsync(AssistantCloudSettings.ToJson(_settings.Current, TimeZoneInfo.Local), token);
             _setupDoneFor = connection;
             AppLog.Info($"{AssistantInfo.Name}: хмару налаштовано ({functionUrl})");
         }
@@ -85,8 +84,12 @@ namespace FocusTracker.App.Jarvis
                 using var timer = new PeriodicTimer(PollInterval);
                 try
                 {
+                    // Спільні налаштування підтягуємо одразу після запуску, не чекаючи таймера
+                    await SyncSettingsSafeAsync(token);
                     while (await timer.WaitForNextTickAsync(token))
                     {
+                        // Навіть із вимкненим тут Коучем: його могли увімкнути на іншому пристрої
+                        await SyncSettingsSafeAsync(token);
                         if (!IsActive) continue;
                         await TickAsync(presence(), token);
                     }
@@ -137,6 +140,67 @@ namespace FocusTracker.App.Jarvis
                 _gate.Release();
             }
         }
+
+        private async Task SyncSettingsSafeAsync(CancellationToken token)
+        {
+            await _gate.WaitAsync(token);
+            try
+            {
+                if (Store() is { } store)
+                    await SyncSettingsAsync(store, token);
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                if (_lastLoggedError != ex.Message)
+                {
+                    _lastLoggedError = ex.Message;
+                    AppLog.Error("Не вдалося синхронізувати налаштування з хмарою", ex);
+                }
+            }
+            finally
+            {
+                _gate.Release();
+            }
+        }
+
+        // Хмара — джерело правди для спільних налаштувань (Коуч, поріг простою). Локальні зміни,
+        // ще не відправлені в хмару, перемагають; інакше новіша хмарна версія замінює локальну.
+        // Порівнюємо лише час сервера, тож розбіжність годинників пристроїв не заважає.
+        private async Task SyncSettingsAsync(CloudStore store, CancellationToken token)
+        {
+            var local = _settings.Current;
+            var cloud = await store.GetAssistantSettingsAsync(token);
+
+            if (local.SharedSettingsDirty || cloud == null)
+            {
+                var updatedAt = await store.UploadAssistantSettingsAsync(AssistantCloudSettings.ToJson(local, TimeZoneInfo.Local), token);
+                _settings.Update(s =>
+                {
+                    s.SharedSettingsDirty = false;
+                    s.SharedSettingsSyncedAtUtc = updatedAt;
+                });
+                AppLog.Info("Спільні налаштування відправлено в хмару");
+                return;
+            }
+
+            var (json, cloudUpdatedAt) = cloud.Value;
+            if (local.SharedSettingsSyncedAtUtc is { } synced && synced >= cloudUpdatedAt) return;
+
+            _settings.Update(s =>
+            {
+                AssistantCloudSettings.Apply(s, json);
+                s.SharedSettingsSyncedAtUtc = cloudUpdatedAt;
+            });
+            AppLog.Info("Спільні налаштування оновлено з хмари");
+            SettingsPulled?.Invoke();
+        }
+
+        // Налаштування прийшли з хмари (змінили на іншому пристрої). Викликається не з UI-потоку.
+        public event Action? SettingsPulled;
 
         // Присутність і що було у фокусі — те, з чого функція дізнається про активний пристрій
         private async Task UploadActivityAsync(CloudStore store, (DateTime LastInput, string App) presence, CancellationToken token)
@@ -273,15 +337,19 @@ namespace FocusTracker.App.Jarvis
             return null;
         }
 
-        // Після «Зберегти»: налаштування асистента й розклад у хмарі (на випадок нової бази)
+        // Після «Зберегти»: налаштування в хмару і розклад там (на випадок нової бази)
         public async Task UploadSettingsAsync()
         {
             var store = Store() ?? throw new InvalidOperationException("Синхронізацію з хмарою не налаштовано.");
             await _gate.WaitAsync();
             try
             {
-                _setupDoneFor = null;
-                await EnsureSetupAsync(store, Connection()!, CancellationToken.None);
+                await SyncSettingsAsync(store, CancellationToken.None);
+                if (_settings.Current.JarvisEnabled)
+                {
+                    _setupDoneFor = null;
+                    await EnsureSetupAsync(store, Connection()!, CancellationToken.None);
+                }
             }
             finally
             {

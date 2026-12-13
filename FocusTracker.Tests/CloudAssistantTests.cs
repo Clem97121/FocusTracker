@@ -69,6 +69,40 @@ public class AssistantCloudSettingsTests
     }
 
     [Fact]
+    public void Shared_settings_round_trip_to_another_device()
+    {
+        var source = new AppSettings
+        {
+            Goals = "Диплом", JarvisRules = "без ігор до 18", ProductiveFromHour = 9, ProductiveToHour = 21,
+            JarvisCheckMinutes = 30, JarvisMayStartFocus = false, JarvisModel = "gemini-3.5-flash-lite",
+            JarvisEnabled = true, IdleThresholdMinutes = 7, DeviceName = "PC",
+        };
+        var target = new AppSettings { DeviceName = "Laptop", Goals = "старі цілі", JarvisEnabled = false };
+
+        AssistantCloudSettings.Apply(target, AssistantCloudSettings.ToJson(source, TimeZoneInfo.Utc));
+
+        Assert.Equal("Диплом", target.Goals);
+        Assert.Equal("без ігор до 18", target.JarvisRules);
+        Assert.Equal(9, target.ProductiveFromHour);
+        Assert.Equal(21, target.ProductiveToHour);
+        Assert.Equal(30, target.JarvisCheckMinutes);
+        Assert.False(target.JarvisMayStartFocus);
+        Assert.Equal("gemini-3.5-flash-lite", target.JarvisModel);
+        Assert.True(target.JarvisEnabled);
+        Assert.Equal(7, target.IdleThresholdMinutes);
+        Assert.Equal("Laptop", target.DeviceName);
+    }
+
+    [Fact]
+    public void Apply_keeps_fields_missing_in_old_cloud_json()
+    {
+        var target = new AppSettings { IdleThresholdMinutes = 5, Goals = "x" };
+        AssistantCloudSettings.Apply(target, """{"goals":"y"}""");
+        Assert.Equal("y", target.Goals);
+        Assert.Equal(5, target.IdleThresholdMinutes);
+    }
+
+    [Fact]
     public void Cloud_is_disabled_when_assistant_is_off()
     {
         var settings = new AppSettings { JarvisEnabled = false };

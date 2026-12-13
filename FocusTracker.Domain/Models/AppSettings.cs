@@ -43,6 +43,13 @@ public class AppSettings
     // Чи може Джарвіс сам вмикати фокус-режим, що закриває відволікаючі програми
     public bool JarvisMayStartFocus { get; set; } = true;
 
+    // === Спільні для всіх пристроїв налаштування (Коуч і поріг простою) живуть у хмарі, ft_assistant_settings.
+    // Змінені тут, але ще не відправлені в хмару — тоді вони перемагають хмарні
+    public bool SharedSettingsDirty { get; set; }
+
+    // Час зміни хмарного рядка (за годинником сервера), який уже застосовано на цьому пристрої
+    public DateTime? SharedSettingsSyncedAtUtc { get; set; }
+
     public AppSettings Clone() => (AppSettings)MemberwiseClone();
 
     public AppSettings Normalized()

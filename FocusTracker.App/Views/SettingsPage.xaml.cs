@@ -7,6 +7,7 @@ using FocusTracker.Domain;
 using FocusTracker.Domain.Models;
 using Microsoft.Extensions.DependencyInjection;
 using System;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 
@@ -44,7 +45,19 @@ namespace FocusTracker.App.Views
             _sync = App.Services.GetRequiredService<CloudSyncRunner>();
             LoadSyncSettings();
             _sync.StatusChanged += OnSyncStatusChanged;
-            Unloaded += (_, _) => _sync.StatusChanged -= OnSyncStatusChanged;
+            // Налаштування змінили на іншому пристрої — показуємо нові, щоб «Зберегти» не повернуло старі
+            var cloud = App.Services.GetRequiredService<CloudAssistant>();
+            Action pulled = () => Dispatcher.Invoke(() =>
+            {
+                LoadJarvisSettings();
+                IdleSlider.Value = _settings.Current.IdleThresholdMinutes;
+            });
+            cloud.SettingsPulled += pulled;
+            Unloaded += (_, _) =>
+            {
+                _sync.StatusChanged -= OnSyncStatusChanged;
+                cloud.SettingsPulled -= pulled;
+            };
         }
 
         private readonly CloudSyncRunner _sync;
@@ -108,7 +121,15 @@ namespace FocusTracker.App.Views
         {
             try
             {
-                _settings.Update(s => s.IdleThresholdMinutes = (int)IdleSlider.Value);
+                _settings.Update(s =>
+                {
+                    s.IdleThresholdMinutes = (int)IdleSlider.Value;
+                    s.SharedSettingsDirty = true;
+                });
+                if (_sync.IsConfigured)
+                    _ = App.Services.GetRequiredService<CloudAssistant>().UploadSettingsAsync()
+                        .ContinueWith(t => AppLog.Error("Не вдалося відправити налаштування в хмару", t.Exception!),
+                            TaskContinuationOptions.OnlyOnFaulted);
                 SavedText.Text = "Збережено";
             }
             catch (Exception ex)
@@ -299,6 +320,7 @@ namespace FocusTracker.App.Views
                     s.ProductiveToHour = to;
                     s.JarvisCheckMinutes = minutes;
                     s.JarvisMayStartFocus = MayFocusBox.IsChecked == true;
+                    s.SharedSettingsDirty = true;
                 });
                 LoadJarvisSettings();
                 JarvisStatusText.Text = "Збережено";
