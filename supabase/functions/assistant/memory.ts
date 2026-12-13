@@ -2,6 +2,7 @@
 //   ft_coach_profile — профіль «хто ти» за розділами; завжди в контексті, Коуч дописує й переписує його;
 //   ft_coach_journal — щоденник: короткий підсумок кожного дня; останній тиждень у контексті, старіше — пошуком;
 //   щотижнева переробка — Коуч перечитує тиждень щоденника і оновлює профіль (узагальнює, прибирає застаріле).
+// Довгострокова історія (цифри по днях, підсумки тижнів/місяців/років) — у history.ts.
 // Таблиці створює сама функція (вона працює від імені власника бази); пристрої можуть їх читати.
 
 import type postgres from "npm:postgres@3.4.9";
@@ -86,7 +87,7 @@ ${profile || "(поки майже нічого)"}
 ${empty ? "\nПрофіль порожній: у розмовах природно, по одному питанню, розпитуй про роботу, цілі, звички — і записуй через remember.\n" : ""}
 ## Щоденник останніх днів
 ${days || "(записів ще немає)"}
-Старіші дні можна знайти через search_journal.`;
+Старіші дні — search_journal (шукає й у підсумках тижнів і місяців), цифри за будь-який період — query_history.`;
 }
 
 export const memoryTools: BetaTool[] = [
@@ -181,12 +182,25 @@ export async function executeMemoryTool(
       const query = String(input.query ?? "").trim();
       const from = /^\d{4}-\d{2}-\d{2}$/.test(String(input.from)) ? String(input.from) : "1900-01-01";
       const to = /^\d{4}-\d{2}-\d{2}$/.test(String(input.to)) ? String(input.to) : "2999-12-31";
+      // Кожне слово має зустрітися (у будь-якому порядку): «dota друзі» знайде «грав у Dota з друзями»
+      const patterns = query.split(/\s+/).filter((w) => w).map((w) => `%${w}%`);
+      const any = patterns.length > 0;
       const rows = await sql`
         select date::text as date, summary from public.ft_coach_journal
         where date between ${from}::date and ${to}::date
-          and (${query}::text = '' or summary ilike ${"%" + query + "%"})
+          and (not ${any}::boolean or summary ilike all(${sql.array(patterns.length ? patterns : ["%"])}::text[]))
         order by date desc limit 14`;
-      return rows.length === 0 ? "Нічого не знайдено." : rows.map((r) => `${r.date}: ${r.summary}`).join("\n");
+      // Підсумки тижнів, місяців і років (history.ts) — щоб знаходити й те, що було давно
+      const periods = await sql`
+        select period, start_date::text as date, summary from public.ft_coach_summaries
+        where start_date <= ${to}::date and end_date >= ${from}::date
+          and (not ${any}::boolean or summary ilike all(${sql.array(patterns.length ? patterns : ["%"])}::text[]))
+        order by start_date desc limit 6`.catch(() => []);
+      const lines = [
+        ...rows.map((r) => `${r.date}: ${r.summary}`),
+        ...periods.map((r) => `[${r.period} від ${r.date}] ${r.summary}`),
+      ];
+      return lines.length === 0 ? "Нічого не знайдено." : lines.join("\n");
     }
     case "write_journal": {
       const summary = String(input.summary ?? "").trim();
@@ -208,7 +222,7 @@ async function upsertSection(sql: Sql, key: string, content: string) {
 }
 
 export const CONSOLIDATE_TASK =
-  "Щотижнева переробка пам'яті. Перечитай профіль і щоденник останніх днів (за потреби — search_journal). " +
+  "Щотижнева переробка пам'яті. Перечитай профіль, щоденник останніх днів і довгострокову картину (за потреби — search_journal, query_history). " +
   "Онови профіль через rewrite_profile_section: узагальни повторювані закономірності тижня, " +
   "прибери застаріле й дублікати, тримай кожен розділ коротким (до ~10 пунктів). " +
   "Усе, що стосується цілей, яких немає в поточному списку цілей, прибери. Користувачу нічого не надсилай.";
