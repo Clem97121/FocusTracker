@@ -1,4 +1,5 @@
-﻿using FocusTracker.Domain.Interfaces;
+﻿using FocusTracker.Domain;
+using FocusTracker.Domain.Interfaces;
 using FocusTracker.Domain.Models;
 using Microsoft.EntityFrameworkCore;
 using System;
@@ -27,11 +28,46 @@ namespace FocusTracker.Data.Services
             return false;
         }
 
+        public double GetUsedMinutesToday(IEnumerable<string> programIdentifiers)
+        {
+            using var db = _dbFactory.CreateDbContext();
+            return UsedSeconds(db, programIdentifiers, CurrentDayStart(db, DateTime.Now)) / 60.0;
+        }
+
+        // Початок дня користувача за хвилинами активності цього ПК та інших пристроїв (телефон теж)
+        public static DateTime CurrentDayStart(FocusTrackerDbContext db, DateTime now)
+        {
+            var from = now.Date.AddDays(-2);
+            var bitmaps = db.ActivityDays.Where(a => a.Date >= from).Select(a => new { a.Date, a.Minutes }).ToList()
+                .Concat(db.RemoteActivityDays.Where(a => a.Date >= from).Select(a => new { a.Date, a.Minutes }).ToList())
+                .GroupBy(a => a.Date.Date)
+                .ToDictionary(g => g.Key, g => MinuteBitmap.Or(g.Select(a => a.Minutes)));
+            return UserDay.Start(now, date => bitmaps.TryGetValue(date, out var b) ? b : null);
+        }
+
+        private static double UsedSeconds(FocusTrackerDbContext db, IEnumerable<string> programIdentifiers, DateTime since)
+        {
+            var ids = programIdentifiers.Distinct().ToList();
+            var from = since.Date;
+            var local = db.HourlyAppUsageLogs
+                .Where(h => ids.Contains(h.AppName) && h.Date >= from)
+                .AsEnumerable()
+                .Where(h => UserDay.HourIsAfter(h.Date, h.Hour, since))
+                .Sum(h => h.TotalTime.TotalSeconds);
+            var remote = db.RemoteHourlyUsages
+                .Where(h => ids.Contains(h.AppName) && h.Date >= from)
+                .AsEnumerable()
+                .Where(h => UserDay.HourIsAfter(h.Date, h.Hour, since))
+                .Sum(h => h.TotalTime.TotalSeconds);
+            return local + remote;
+        }
+
         public bool TryGetViolatedRestrictions(string appName, TimeSpan activeTime, out List<string> violatedNotes)
         {
             using var db = _dbFactory.CreateDbContext();
             violatedNotes = new List<string>();
             var now = DateTime.Now;
+            DateTime? dayStart = null;
 
             var restrictions = db.Restrictions
                 .Include(r => r.Rules)
@@ -56,26 +92,12 @@ namespace FocusTracker.Data.Services
                                 if (!int.TryParse(rule.Value, out int maxMinutes))
                                     break;
 
-                                double totalSeconds = 0;
-
-                                foreach (var target in restriction.Targets)
-                                {
-                                    var programIdentifier = target.Program?.Identifier;
-                                    if (string.IsNullOrWhiteSpace(programIdentifier))
-                                        continue;
-
-                                    var stat = db.AppUsageStats
-                                        .FirstOrDefault(s => s.AppName == programIdentifier && s.Date == now.Date);
-
-                                    if (stat != null)
-                                        totalSeconds += stat.TotalTime.TotalSeconds;
-
-                                    // Ліміт рахується за сумою всіх пристроїв
-                                    totalSeconds += db.RemoteHourlyUsages
-                                        .Where(r => r.AppName == programIdentifier && r.Date == now.Date)
-                                        .AsEnumerable()
-                                        .Sum(r => r.TotalTime.TotalSeconds);
-                                }
+                                // Ліміт рахується від пробудження (див. UserDay) за сумою всіх пристроїв
+                                dayStart ??= CurrentDayStart(db, now);
+                                double totalSeconds = UsedSeconds(db, restriction.Targets
+                                    .Select(t => t.Program?.Identifier)
+                                    .Where(id => !string.IsNullOrWhiteSpace(id))
+                                    .Select(id => id!), dayStart.Value);
 
                                 if ((totalSeconds / 60.0) > maxMinutes)
                                 {
@@ -107,11 +129,12 @@ namespace FocusTracker.Data.Services
                             {
                                 if (int.TryParse(rule.Value, out int requiredMinutes))
                                 {
-                                    var today = DateTime.Today;
+                                    dayStart ??= CurrentDayStart(db, now);
+                                    var since = dayStart.Value;
 
                                     var usedSeconds = db.TaskProgramUsages
                                         .Include(x => x.Task)
-                                        .Where(x => x.Task.Completed && x.RecordedAt.HasValue && x.RecordedAt.Value.Date == today)
+                                        .Where(x => x.Task.Completed && x.RecordedAt.HasValue && x.RecordedAt.Value >= since)
                                         .Sum(x => x.CountedActiveSeconds);
 
                                     var usedMinutes = usedSeconds / 60.0;

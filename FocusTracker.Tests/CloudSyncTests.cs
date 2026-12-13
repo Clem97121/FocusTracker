@@ -78,8 +78,8 @@ public class CloudSyncTests
         await new AppUsageStatService(db).AddOrUpdateUsageAsync("game", TimeSpan.FromSeconds(40), TimeSpan.Zero);
         Assert.False(evaluator.TryGetViolatedRestrictions("game", TimeSpan.Zero, out _));
 
-        // 40 с тут + 40 с на ноутбуці > 1 хв
-        await new CloudSyncService(db).ApplyRemoteRowsAsync(new[] { Row("game", 10, 40) });
+        // 40 с тут + 40 с на ноутбуці > 1 хв (у поточну годину: ліміт рахується від початку дня користувача)
+        await new CloudSyncService(db).ApplyRemoteRowsAsync(new[] { Row("game", DateTime.Now.Hour, 40) });
         Assert.True(evaluator.TryGetViolatedRestrictions("game", TimeSpan.Zero, out _));
     }
 

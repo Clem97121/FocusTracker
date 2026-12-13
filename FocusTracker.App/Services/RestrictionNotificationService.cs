@@ -12,18 +12,18 @@ namespace FocusTracker.App.Services
     public class RestrictionNotificationService : IRestrictionNotificationService
     {
         private readonly IRestrictionService _restrictionService;
-        private readonly IAppUsageStatService _usageStatService;
+        private readonly IRestrictionEvaluator _evaluator;
         private readonly INotificationService _notifier;
 
         private readonly Dictionary<int, DateTime> _notified = new();
 
         public RestrictionNotificationService(
             IRestrictionService restrictionService,
-            IAppUsageStatService usageStatService,
+            IRestrictionEvaluator evaluator,
             INotificationService notifier)
         {
             _restrictionService = restrictionService;
-            _usageStatService = usageStatService;
+            _evaluator = evaluator;
             _notifier = notifier;
         }
 
@@ -34,7 +34,6 @@ namespace FocusTracker.App.Services
 
             var activeProcess = GetActiveProcessName();
             var restrictions = await _restrictionService.GetAllAsync();
-            var stats = await _usageStatService.GetStatsForTodayAsync();
 
             foreach (var restriction in restrictions)
             {
@@ -72,12 +71,11 @@ namespace FocusTracker.App.Services
                     {
                         if (!int.TryParse(rule.Value, out int maxMinutes)) continue;
 
-                        var usedMinutes = restriction.Targets
+                        // Як і сам ліміт: від пробудження, за всіма пристроями
+                        var usedMinutes = _evaluator.GetUsedMinutesToday(restriction.Targets
                             .Select(t => t.Program?.Identifier)
-                            .Where(id => id != null)
-                            .Select(id => stats.FirstOrDefault(s => s.AppName == id))
-                            .Where(stat => stat != null)
-                            .Sum(stat => stat.TotalTime.TotalMinutes);
+                            .Where(id => !string.IsNullOrWhiteSpace(id))
+                            .Select(id => id!));
 
                         var remaining = maxMinutes - usedMinutes;
 

@@ -10,6 +10,9 @@ namespace FocusTracker.Domain.Interfaces
     {
         bool TryGetViolatedRestrictions(string appName, TimeSpan activeTime, out List<string> violatedNotes);
 
+        // Скільки хвилин сьогодні (від пробудження, всі пристрої) використано ці програми
+        double GetUsedMinutesToday(IEnumerable<string> programIdentifiers);
+
     }
 
 }
