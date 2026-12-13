@@ -28,6 +28,7 @@ import {
 import type { Escalation } from "./escalation.ts";
 import { describeRestrictions, entityTools, executeEntityTool } from "./entities.ts";
 import { classifyDue, classifyNewPrograms, ensureProgramsSchema, executeProgramTool, programTools } from "./programs.ts";
+import { describeReceipts, executeReceiptTool, receiptTools } from "./receipts.ts";
 import { bodyTools, describeBody, ensureBodySchema, executeBodyTool } from "./body.ts";
 import { CONSOLIDATE_TASK, RECONCILE_TASK, describeMemory, ensureMemorySchema, executeMemoryTool, journalTool, memoryTools } from "./memory.ts";
 
@@ -331,6 +332,9 @@ function systemPrompt(name: string): string {
   і встав, — log_sleep. Оцінка сну за неактивністю пристроїв може помилятися; якщо вона дивна — спитай.
   Зв'язуй це з днем: мало сну чи не їв до вечора — це пояснює млявість, тож порада «поїж» чи «ляж раніше»
   інколи корисніша за ще одне нагадування про ціль. Але не нав'язуйся: не питай про їжу частіше ніж раз на день.
+- Якщо є розділ «Покупки» — це його чеки: що купує з їжі (солодке, енергетики, фастфуд) і скільки витрачає.
+  Використовуй це як контекст до їжі й самопочуття; купівля — не те саме, що з'їв. Про гроші не моралізуй,
+  якщо цього немає в його цілях чи він сам не питає. Старіші покупки — search_purchases.
 - Якщо користувач нарешті відповів після ігнору — без докорів, просто продовжуй.
 - Пиши тією мовою, якою користувач написав свої цілі.`;
 }
@@ -433,7 +437,7 @@ function tools(kind: Kind, s: Settings): BetaTool[] {
   list.push(...entityTools);
   if (kind === "chat") list.push(...programTools);
   list.push(...memoryTools);
-  if (kind === "chat" || kind === "review") list.push(...bodyTools);
+  if (kind === "chat" || kind === "review") list.push(...bodyTools, ...receiptTools);
   if (kind === "review") list.push(journalTool);
   return list;
 }
@@ -668,7 +672,7 @@ async function executeTool(
     }
     default: {
       const result = await executeEntityTool(sql, name, input) ?? await executeProgramTool(sql, name, input)
-        ?? await executeMemoryTool(sql, name, input, today) ?? await executeBodyTool(sql, name, input, s.timeZone, today);
+        ?? await executeMemoryTool(sql, name, input, today) ?? await executeBodyTool(sql, name, input, s.timeZone, today) ?? await executeReceiptTool(name, input, today);
       if (result !== null) return result;
       throw new Error(`Невідомий інструмент ${name}`);
     }
@@ -822,6 +826,7 @@ async function describeNow(s: Settings, active: Presence | null): Promise<string
   out.push(await describeWeek(local.day));
 
   out.push(await describeBody(sql, tz, local.day));
+  out.push(await describeReceipts(local.day));
 
   out.push("## Задачі");
   out.push(await describeTasks(tz, local.day));

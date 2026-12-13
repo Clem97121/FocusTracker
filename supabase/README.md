@@ -15,6 +15,8 @@
    у `main`. Щоб розгорнути вперше, запустіть його вручну: **Actions → deploy-assistant → Run workflow**.
 2. **Supabase → Edge Functions → Secrets** — додайте ключ обраної моделі: `GEMINI_API_KEY` (aistudio.google.com/apikey) для Gemini або `ANTHROPIC_API_KEY` (console.anthropic.com) для Claude.
    `SUPABASE_DB_URL` Supabase задає сам.
+   Необов'язково — покупки з Receipt Scanner: `RECEIPTS_DB_URL` (рядок підключення Neon, як `DATABASE_URL` сканера;
+   краще окремий користувач лише з правом читання) і `RECEIPTS_USER_ID` (свій Telegram id, якщо в базі є чеки родини).
 3. У застосунку: **Налаштування** → налаштуйте синхронізацію з Supabase, у розділі асистента увімкніть
    його й натисніть «Зберегти». Решту застосунок робить сам при першому обміні з хмарою й після
    кожного «Зберегти»: вмикає `pg_cron` і `pg_net`, ставить завдання раз на 5 хвилин і тригер на нові
