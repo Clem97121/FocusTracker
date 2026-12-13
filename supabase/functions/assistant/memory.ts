@@ -6,6 +6,7 @@
 // Таблиці створює сама функція (вона працює від імені власника бази); пристрої можуть їх читати.
 
 import type postgres from "npm:postgres@3.4.9";
+import { semanticSearch } from "./semantic.ts";
 import type { BetaTool } from "npm:@anthropic-ai/sdk@0.128.0/resources/beta/messages/messages";
 
 type Sql = ReturnType<typeof postgres>;
@@ -119,7 +120,8 @@ export const memoryTools: BetaTool[] = [
   },
   {
     name: "search_journal",
-    description: "Знайти в щоденнику минулі дні за словом (напр. «співбесіда», «Dota») або за періодом.",
+    description: "Знайти в пам'яті минулі дні: за словами й за змістом (напр. «співбесіда», «коли я вигорав», «сварка з батьками»), " +
+      "у щоденнику, підсумках тижнів/місяців і його повідомленнях у чаті; або все за період.",
     input_schema: {
       type: "object",
       properties: {
@@ -200,6 +202,19 @@ export async function executeMemoryTool(
         ...rows.map((r) => `${r.date}: ${r.summary}`),
         ...periods.map((r) => `[${r.period} від ${r.date}] ${r.summary}`),
       ];
+      // За змістом (semantic.ts): знаходить і те, що записано іншими словами, і його слова з чату
+      try {
+        const similar = (await semanticSearch(sql, query, from, to) ?? [])
+          .filter((r) => !lines.some((l) => l.includes(r.text)));
+        if (similar.length > 0) {
+          lines.push("Схожі за змістом:");
+          for (const r of similar) {
+            lines.push(r.kind === "chat" ? `[він писав у чаті ${r.date}] ${r.text}` : r.kind === "journal" ? `${r.date}: ${r.text}` : `[${r.text}]`);
+          }
+        }
+      } catch (e) {
+        console.error("семантичний пошук", e);
+      }
       return lines.length === 0 ? "Нічого не знайдено." : lines.join("\n");
     }
     case "write_journal": {
