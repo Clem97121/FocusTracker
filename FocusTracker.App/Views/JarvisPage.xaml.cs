@@ -146,8 +146,16 @@ namespace FocusTracker.App.Views
 
         private void Memory_Click(object sender, RoutedEventArgs e)
         {
-            if (Parent is ContentControl host)
-                host.Content = new CoachMemoryPage();
+            if (Application.Current.MainWindow is MainWindow main)
+                main.Navigate("coach", 1);
+        }
+
+        // Підставити текст у поле введення (кнопка «Попросити фокус» на головній)
+        public void Prefill(string text)
+        {
+            InputBox.Text = text;
+            InputBox.Focus();
+            InputBox.CaretIndex = InputBox.Text.Length;
         }
 
         // Фокус-режим знімає лише Коуч: пишемо йому причину

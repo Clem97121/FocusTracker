@@ -2,8 +2,8 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="FocusTracker"
-        Width="1000"
-        Height="600"
+        Width="1120"
+        Height="680"
         WindowStyle="None"
         AllowsTransparency="True"
         Background="Transparent"
@@ -33,15 +33,11 @@
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
-                <!-- Название экрана по центру -->
-                <TextBlock x:Name="PageTitleTextBlock"
-                           Text="Головна сторінка"
-                           VerticalAlignment="Center"
-                           HorizontalAlignment="Center"
-                           FontSize="14"
-                           Foreground="White"
-                           FontWeight="Bold" />
-
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="16 0 0 0">
+                    <Ellipse Width="10" Height="10" Fill="{StaticResource HighlightBrush}"/>
+                    <TextBlock Text="FocusTracker" Margin="8 0 0 0" FontSize="13" FontWeight="SemiBold"
+                               Foreground="{StaticResource TextBrush}"/>
+                </StackPanel>
 
                 <!-- Кнопки управления окном -->
                 <StackPanel Orientation="Horizontal" Grid.Column="1" VerticalAlignment="Center">
@@ -69,47 +65,28 @@
             <!-- ГЛАВНАЯ ЧАСТЬ С ЛЕВОЙ ПАНЕЛЬЮ -->
             <Grid Grid.Row="1">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="70"/>
+                    <ColumnDefinition Width="200"/>
                     <!-- Левая панель -->
                     <ColumnDefinition Width="*" />
                     <!-- Контент -->
                 </Grid.ColumnDefinitions>
 
-                <!-- ЛЕВАЯ НАВИГАЦИОННАЯ ПАНЕЛЬ -->
+                <!-- ЛЕВАЯ НАВИГАЦИОННАЯ ПАНЕЛЬ: 6 розділів з підписами -->
                 <StackPanel Grid.Column="0"
                             Background="{StaticResource AccentBrush}"
-                            Orientation="Vertical"
-                            VerticalAlignment="Stretch">
-                    <Button x:Name="StatsButton" 
-                            Content="📊" ToolTip="Статистика"
-        Style="{StaticResource SidebarNavButtonStyle}"
-        Click="ShowStatsPage"/>
-
-                    <Button Content="🧠" ToolTip="Навички"
-        Style="{StaticResource SidebarNavButtonStyle}"
-        Click="ShowSkillsPage"/>
-
-                    <Button Content="✅" ToolTip="Завдання"
-        Style="{StaticResource SidebarNavButtonStyle}"
-        Click="ShowTasksPage"/>
-
-                    <Button Content="🔒" ToolTip="Обмеження"
-        Style="{StaticResource SidebarNavButtonStyle}"
-        Click="ShowRestrictionsPage"/>
-
-                    <Button Content="!" ToolTip="Застосунки"
-        Style="{StaticResource SidebarNavButtonStyle}"
-        Click="ShowProgramsPage"/>
-
-                    <Button x:Name="JarvisButton"
-                            Content="🤖"
-        Style="{StaticResource SidebarNavButtonStyle}"
-        Click="ShowJarvisPage"/>
-
-                    <Button Content="⚙" ToolTip="Налаштування"
-        Style="{StaticResource SidebarNavButtonStyle}"
-        Click="ShowSettingsPage"/>
-
+                            Margin="12 12 12 0">
+                    <RadioButton x:Name="NavToday" Content="Сьогодні" Tag="&#xE80F;"
+                                 Style="{StaticResource NavItemStyle}" Checked="Nav_Checked"/>
+                    <RadioButton x:Name="NavStats" Content="Статистика" Tag="&#xE9D9;"
+                                 Style="{StaticResource NavItemStyle}" Checked="Nav_Checked"/>
+                    <RadioButton x:Name="NavApps" Content="Застосунки" Tag="&#xE71D;"
+                                 Style="{StaticResource NavItemStyle}" Checked="Nav_Checked"/>
+                    <RadioButton x:Name="NavTasks" Content="Задачі" Tag="&#xE73A;"
+                                 Style="{StaticResource NavItemStyle}" Checked="Nav_Checked"/>
+                    <RadioButton x:Name="NavCoach" Content="Коуч" Tag="&#xE8BD;"
+                                 Style="{StaticResource NavItemStyle}" Checked="Nav_Checked"/>
+                    <RadioButton x:Name="NavSettings" Content="Налаштування" Tag="&#xE713;"
+                                 Style="{StaticResource NavItemStyle}" Checked="Nav_Checked"/>
                 </StackPanel>
 
                 <!-- ОСНОВНОЙ КОНТЕНТ -->
@@ -140,6 +117,14 @@
                                            TextWrapping="Wrap"/>
                             </DockPanel>
                         </Border>
+
+                        <!-- Заголовок розділу і вкладки -->
+                        <DockPanel DockPanel.Dock="Top" Margin="0 0 0 16">
+                            <StackPanel x:Name="SectionTabs" DockPanel.Dock="Right" Orientation="Horizontal"
+                                        VerticalAlignment="Center"/>
+                            <TextBlock x:Name="PageTitleTextBlock" FontSize="24" FontWeight="Bold"
+                                       Foreground="{StaticResource TextBrush}" VerticalAlignment="Center"/>
+                        </DockPanel>
 
                         <ContentControl x:Name="MainContent"/>
                     </DockPanel>
