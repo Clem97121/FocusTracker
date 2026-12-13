@@ -22,7 +22,8 @@ public class CoachClient
     public Task<List<CoachMessage>> AfterAsync(long afterId) =>
         QueryAsync($"{Columns}&id=gt.{afterId}&order=id.asc&limit=100");
 
-    public async Task<long> SendAsync(string text)
+    // image — фото як data URL (data:image/jpeg;base64,…): Коуч бачить його як зображення, напр. їжу
+    public async Task<long> SendAsync(string text, string? image = null)
     {
         var token = await _account.GetAccessTokenAsync();
         using var inserted = await _account.Api().InsertReturningAsync("ft_assistant_messages", new
@@ -32,6 +33,7 @@ public class CoachClient
             text,
             device_id = _account.DeviceId,
             status = "pending",
+            image,
         }, token, "id");
         return inserted.RootElement[0].GetProperty("id").GetInt64();
     }

@@ -1,0 +1,299 @@
+// Тіло користувача: сон і їжа. Ще одне джерело даних для Коуча — таблиці + інструменти + опис у контексті.
+//
+// Сон: оцінюємо сам — найдовша перерва без активності на всіх пристроях (ft_activity, хвилини присутності
+//   ПК і телефона) у вікні з 18:00 попереднього дня до 18:00 дня пробудження. Якщо користувач сам сказав,
+//   коли спав, — запис у ft_sleep (log_sleep) важливіший за оцінку.
+// Їжа: користувач пише чи фотографує їжу в чат, Коуч записує її через log_meal у ft_meals.
+// Фото з чату телефона лежить у ft_assistant_messages.image (base64 JPEG) і потрапляє до моделі як зображення.
+
+import type postgres from "npm:postgres@3.4.9";
+import type { BetaTool } from "npm:@anthropic-ai/sdk@0.128.0/resources/beta/messages/messages";
+
+type Sql = ReturnType<typeof postgres>;
+
+const NIGHTS_IN_CONTEXT = 7;
+const MIN_SLEEP_MINUTES = 180;
+// Вікно пошуку сну: з 18:00 попереднього дня до 18:00 дня пробудження
+const WINDOW_START_MINUTE = 18 * 60;
+
+let schemaReady = false;
+
+export async function ensureBodySchema(sql: Sql) {
+  if (schemaReady) return;
+  await sql.unsafe(`
+    create table if not exists public.ft_sleep (
+      date date primary key,
+      bed_at timestamptz not null,
+      wake_at timestamptz not null,
+      quality smallint check (quality between 1 and 5),
+      note text not null default '',
+      updated_at timestamptz not null default now()
+    );
+    create table if not exists public.ft_meals (
+      id bigserial primary key,
+      at timestamptz not null,
+      description text not null,
+      kcal integer,
+      protein_g integer,
+      from_photo boolean not null default false,
+      created_at timestamptz not null default now()
+    );
+    create index if not exists ft_meals_at on public.ft_meals (at);
+    alter table public.ft_sleep enable row level security;
+    alter table public.ft_meals enable row level security;
+    alter table public.ft_assistant_messages add column if not exists image text;
+    do $$ begin
+      if to_regprocedure('public.ft_is_owner()') is not null then
+        drop policy if exists ft_owner_read on public.ft_sleep;
+        create policy ft_owner_read on public.ft_sleep for select to authenticated using (public.ft_is_owner());
+        drop policy if exists ft_owner_read on public.ft_meals;
+        create policy ft_owner_read on public.ft_meals for select to authenticated using (public.ft_is_owner());
+      end if;
+    end $$;`);
+  schemaReady = true;
+}
+
+// ===================== Контекст =====================
+
+export async function describeBody(sql: Sql, tz: string, today: string): Promise<string> {
+  await ensureBodySchema(sql);
+  return `## Сон (останні ночі; дата — день пробудження)
+${await describeSleep(sql, tz, today)}
+## Їжа сьогодні
+${await describeMeals(sql, tz, today)}`;
+}
+
+async function describeSleep(sql: Sql, tz: string, today: string): Promise<string> {
+  const first = addDays(today, -NIGHTS_IN_CONTEXT);
+  const bitmaps = await sql`
+    select date::text as date, minutes from public.ft_activity
+    where date between ${first}::date and ${today}::date`;
+  const merged = new Map<string, Uint8Array>();
+  for (const b of bitmaps) {
+    const target = merged.get(b.date) ?? new Uint8Array(180);
+    const bytes = b.minutes as Uint8Array;
+    for (let i = 0; i < 180 && i < bytes.length; i++) target[i] |= bytes[i];
+    merged.set(b.date, target);
+  }
+
+  const logged = await sql`
+    select date::text as date,
+           to_char(bed_at at time zone ${tz}, 'HH24:MI') as bed, to_char(wake_at at time zone ${tz}, 'HH24:MI') as wake,
+           extract(epoch from wake_at - bed_at)::int as seconds, quality, note
+    from public.ft_sleep where date > ${first}::date and date <= ${today}::date`;
+  const byDate = new Map(logged.map((r) => [r.date as string, r]));
+
+  const now = localNow(tz);
+  const lines: string[] = [];
+  for (let i = NIGHTS_IN_CONTEXT - 1; i >= 0; i--) {
+    const date = addDays(today, -i);
+    const label = `${date.slice(8, 10)}.${date.slice(5, 7)}`;
+    const user = byDate.get(date);
+    if (user) {
+      const extra = [user.quality ? `якість ${user.quality}/5` : "", user.note].filter(Boolean).join(", ");
+      lines.push(`- ${label}: ${user.bed}–${user.wake} (${hm(Number(user.seconds) / 60)}), зі слів користувача${extra ? "; " + extra : ""}`);
+      continue;
+    }
+    const sleep = estimateSleep(merged, date, now);
+    lines.push(sleep
+      ? `- ${label}: ~${clock(sleep.start)}–${clock(sleep.end)} (${hm(sleep.end - sleep.start)}), оцінка за неактивністю пристроїв`
+      : `- ${label}: невідомо`);
+  }
+  return lines.join("\n") + "\n(Оцінка — це перерва, коли не торкався ні ПК, ні телефона: могла бути й прогулянка без телефона.)\n";
+}
+
+// Найдовша перерва без активності у вікні; хвилини рахуються від 00:00 попереднього календарного дня.
+// null — даних немає, перерва коротша за 3 год або ще триває (він, можливо, досі спить).
+export function estimateSleep(
+  merged: Map<string, Uint8Array>, wakeDate: string, now: { date: string; minute: number },
+): { start: number; end: number } | null {
+  const prev = merged.get(addDays(wakeDate, -1));
+  const day = merged.get(wakeDate);
+  if (!prev && !day) return null;
+
+  const active = (m: number) => {
+    const bitmap = m < 1440 ? prev : day;
+    const i = m % 1440;
+    return bitmap ? (bitmap[i >> 3] & (1 << (i & 7))) !== 0 : false;
+  };
+  const from = WINDOW_START_MINUTE;
+  let to = 1440 + WINDOW_START_MINUTE;
+  if (now.date === wakeDate) to = Math.min(to, 1440 + now.minute);
+  else if (now.date === addDays(wakeDate, -1)) to = Math.min(to, now.minute);
+  else if (now.date < wakeDate) return null;
+
+  let best: { start: number; end: number } | null = null;
+  let gapStart = -1;
+  for (let m = from; m < to; m++) {
+    if (!active(m)) {
+      if (gapStart < 0) gapStart = m;
+      continue;
+    }
+    if (gapStart >= 0 && m - gapStart >= MIN_SLEEP_MINUTES && (!best || m - gapStart > best.end - best.start)) {
+      best = { start: gapStart, end: m };
+    }
+    gapStart = -1;
+  }
+  // Перерва, що триває досі, не рахується: пробудження ще не було
+  return best;
+}
+
+async function describeMeals(sql: Sql, tz: string, today: string): Promise<string> {
+  const rows = await sql`
+    select id, to_char(at at time zone ${tz}, 'HH24:MI') as time, description, kcal, protein_g, from_photo,
+           ((at at time zone ${tz}) - interval '6 hours')::date::text as day
+    from public.ft_meals
+    where ((at at time zone ${tz}) - interval '6 hours')::date between ${addDays(today, -3)}::date and ${today}::date
+    order by at`;
+  const todayRows = rows.filter((r) => r.day === today);
+  const lines = todayRows.map((r) =>
+    `- #${r.id} ${r.time} ${r.description}${r.kcal ? `, ~${r.kcal} ккал` : ""}${r.protein_g ? `, білок ~${r.protein_g} г` : ""}${r.from_photo ? " (з фото)" : ""}`);
+  if (lines.length === 0) lines.push("(нічого не записано)");
+  else lines.push(`Разом: ~${sum(todayRows, "kcal")} ккал, білок ~${sum(todayRows, "protein_g")} г (оцінка)`);
+
+  const past = [1, 2, 3].map((i) => addDays(today, -i)).map((d) => {
+    const list = rows.filter((r) => r.day === d);
+    return `${d.slice(8, 10)}.${d.slice(5, 7)}: ${list.length === 0 ? "не записано" : `${list.length} прийоми, ~${sum(list, "kcal")} ккал`}`;
+  });
+  lines.push(`Попередні дні: ${past.join("; ")}`);
+  return lines.join("\n") + "\n";
+}
+
+// ===================== Інструменти =====================
+
+export const bodyTools: BetaTool[] = [
+  {
+    name: "log_meal",
+    description: "Записати, що користувач з'їв (зі слів або з фото в чаті). Калорії й білок оціни сам, приблизно.",
+    input_schema: {
+      type: "object",
+      properties: {
+        description: { type: "string", description: "Що саме й скільки, коротко: «гречка з куркою, велика тарілка»" },
+        time: { type: "string", description: "Коли їв, HH:MM за його часом (необов'язково, за замовчуванням зараз)" },
+        kcal: { type: "integer", description: "Приблизна калорійність" },
+        protein_g: { type: "integer", description: "Приблизно білка, г" },
+        from_photo: { type: "boolean", description: "true, якщо визначив за фото" },
+      },
+      required: ["description"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "delete_meal",
+    description: "Видалити помилковий запис їжі за номером (#id з розділу «Їжа сьогодні»).",
+    input_schema: {
+      type: "object",
+      properties: { id: { type: "integer" } },
+      required: ["id"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "log_sleep",
+    description: "Записати сон зі слів користувача (точніше за оцінку). Дата — день пробудження.",
+    input_schema: {
+      type: "object",
+      properties: {
+        date: { type: "string", description: "День пробудження, YYYY-MM-DD (необов'язково, за замовчуванням сьогодні)" },
+        bedtime: { type: "string", description: "Коли заснув, HH:MM" },
+        wake: { type: "string", description: "Коли прокинувся, HH:MM" },
+        quality: { type: "integer", description: "Як виспався, 1–5 (необов'язково)" },
+        note: { type: "string", description: "Коротка примітка (необов'язково): «прокидався», «снодійне»" },
+      },
+      required: ["bedtime", "wake"],
+      additionalProperties: false,
+    },
+  },
+];
+
+export async function executeBodyTool(
+  sql: Sql, name: string, input: Record<string, unknown>, tz: string, today: string,
+): Promise<string | null> {
+  switch (name) {
+    case "log_meal": {
+      await ensureBodySchema(sql);
+      const description = String(input.description ?? "").trim();
+      if (!description) throw new Error("Порожній опис їжі");
+      const time = hhmm(input.time);
+      const photo = input.from_photo === true;
+      // Час без дати: сьогодні за його годинником, а якщо це ще не настало — вчора
+      const [row] = time
+        ? await sql`
+            with t as (select ((now() at time zone ${tz})::date + ${time}::time) at time zone ${tz} as at)
+            insert into public.ft_meals (at, description, kcal, protein_g, from_photo)
+            select case when at > now() then at - interval '1 day' else at end,
+                   ${description}, ${int(input.kcal)}, ${int(input.protein_g)}, ${photo} from t
+            returning id`
+        : await sql`
+            insert into public.ft_meals (at, description, kcal, protein_g, from_photo)
+            values (now(), ${description}, ${int(input.kcal)}, ${int(input.protein_g)}, ${photo})
+            returning id`;
+      return `Записано (#${row.id}).`;
+    }
+    case "delete_meal": {
+      await ensureBodySchema(sql);
+      const rows = await sql`delete from public.ft_meals where id = ${int(input.id) ?? -1} returning id`;
+      return rows.length > 0 ? "Видалено." : "Такого запису немає.";
+    }
+    case "log_sleep": {
+      await ensureBodySchema(sql);
+      const bed = hhmm(input.bedtime);
+      const wake = hhmm(input.wake);
+      if (!bed || !wake) throw new Error("Потрібні bedtime і wake у форматі HH:MM");
+      const date = /^\d{4}-\d{2}-\d{2}$/.test(String(input.date ?? "")) ? String(input.date) : today;
+      // Ліг після обіду (15:00 і пізніше) — це ще попередній календарний день
+      const bedDate = Number(bed.slice(0, 2)) >= 15 ? addDays(date, -1) : date;
+      const quality = int(input.quality);
+      await sql`
+        insert into public.ft_sleep (date, bed_at, wake_at, quality, note)
+        values (${date}::date, (${bedDate}::date + ${bed}::time) at time zone ${tz},
+                (${date}::date + ${wake}::time) at time zone ${tz},
+                ${quality && quality >= 1 && quality <= 5 ? quality : null}, ${String(input.note ?? "").trim()})
+        on conflict (date) do update set bed_at = excluded.bed_at, wake_at = excluded.wake_at,
+          quality = excluded.quality, note = excluded.note, updated_at = now()`;
+      return "Сон записано.";
+    }
+    default:
+      return null;
+  }
+}
+
+// ===================== Допоміжне =====================
+
+function localNow(tz: string): { date: string; minute: number } {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat("en-CA", {
+    timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  }).formatToParts(new Date()).map((p) => [p.type, p.value]));
+  return { date: `${parts.year}-${parts.month}-${parts.day}`, minute: Number(parts.hour) * 60 + Number(parts.minute) };
+}
+
+export function addDays(date: string, days: number): string {
+  const t = new Date(`${date}T00:00:00Z`);
+  t.setUTCDate(t.getUTCDate() + days);
+  return t.toISOString().slice(0, 10);
+}
+
+function clock(minute: number): string {
+  const m = minute % 1440;
+  return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+}
+
+function hm(minutes: number): string {
+  const m = Math.round(minutes);
+  return `${Math.floor(m / 60)} год ${m % 60} хв`;
+}
+
+function hhmm(value: unknown): string | null {
+  const match = /^(\d{1,2}):(\d{2})$/.exec(String(value ?? "").trim());
+  if (!match || Number(match[1]) > 23 || Number(match[2]) > 59) return null;
+  return `${match[1].padStart(2, "0")}:${match[2]}`;
+}
+
+function int(value: unknown): number | null {
+  const n = Math.round(Number(value));
+  return Number.isFinite(n) && value !== null && value !== undefined && value !== "" ? n : null;
+}
+
+function sum(rows: Record<string, unknown>[], key: string): number {
+  return rows.reduce((total, r) => total + (Number(r[key]) || 0), 0);
+}

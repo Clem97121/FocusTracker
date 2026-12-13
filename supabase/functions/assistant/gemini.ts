@@ -74,6 +74,9 @@ function toContents(messages: BetaMessageParam[]) {
         parts.push(raw._part);
       } else if (raw.type === "text") {
         parts.push({ text: raw.text });
+      } else if (raw.type === "image") {
+        const source = raw.source as { media_type: string; data: string };
+        parts.push({ inlineData: { mimeType: source.media_type, data: source.data } });
       } else if (raw.type === "tool_result") {
         const call = calls.get(raw.tool_use_id as string);
         if (!call) throw new Error(`Результат для невідомого виклику ${raw.tool_use_id}`);
