@@ -1,4 +1,5 @@
 ﻿using FocusTracker.Domain.Interfaces;
+using FocusTracker.Domain;
 using FocusTracker.Domain.Models;
 using Microsoft.EntityFrameworkCore;
 using System;
@@ -34,14 +35,7 @@ namespace FocusTracker.Data.Services
 
             if (tracked == null)
             {
-                tracked = new TrackedProgram
-                {
-                    Name = appName,
-                    Identifier = appName,
-                    Category = "Суміжні",
-                    IsTracked = true,
-                    IsHidden = false
-                };
+                tracked = ProgramDefaults.Create(appName);
                 db.TrackedPrograms.Add(tracked);
             }
 

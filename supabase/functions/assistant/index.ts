@@ -26,6 +26,7 @@ import {
 } from "./escalation.ts";
 import type { Escalation } from "./escalation.ts";
 import { describeRestrictions, entityTools, executeEntityTool } from "./entities.ts";
+import { classifyDue, classifyNewPrograms, ensureProgramsSchema, executeProgramTool, programTools } from "./programs.ts";
 import { CONSOLIDATE_TASK, RECONCILE_TASK, describeMemory, ensureMemorySchema, executeMemoryTool, journalTool, memoryTools } from "./memory.ts";
 
 // Від імені асистента пишуться задачі в ft_entities (updated_by). Пристрої завантажують
@@ -169,6 +170,7 @@ async function tick(): Promise<string> {
     const settings = await loadSettings();
     if (!settings?.enabled) return "disabled";
     await ensureMemorySchema(sql);
+    await ensureProgramsSchema(sql);
 
     const now = new Date();
     const local = zoned(now, settings.timeZone);
@@ -219,6 +221,13 @@ async function tick(): Promise<string> {
       await sql`update public.ft_assistant_state set consolidated_date = ${local.day}::date where id = 1`;
       await run("consolidate", settings, active);
       return "consolidate";
+    }
+    // Коли більше нічого робити — розкласти нові програми за категоріями й сховати службові
+    if (await classifyDue(sql)) {
+      const report = await classifyNewPrograms(sql, settings.model || "claude-opus-5-5", goals, create);
+      // Без push: лише в чаті, щоб користувач міг виправити
+      if (report) await sql`insert into public.ft_assistant_messages (role, kind, text, status) values ('assistant', 'chat', ${report}, 'done')`;
+      return "classify";
     }
     return "idle";
   });
@@ -413,6 +422,7 @@ function tools(kind: Kind, s: Settings): BetaTool[] {
     });
   }
   list.push(...entityTools);
+  if (kind === "chat") list.push(...programTools);
   list.push(...memoryTools);
   if (kind === "review") list.push(journalTool);
   return list;
@@ -629,7 +639,8 @@ async function executeTool(
       return `Фокус-режим увімкнено на ${minutes} хв; блокуються: ${apps.join(", ")}.`;
     }
     default: {
-      const result = await executeEntityTool(sql, name, input) ?? await executeMemoryTool(sql, name, input, today);
+      const result = await executeEntityTool(sql, name, input) ?? await executeProgramTool(sql, name, input)
+        ?? await executeMemoryTool(sql, name, input, today);
       if (result !== null) return result;
       throw new Error(`Невідомий інструмент ${name}`);
     }

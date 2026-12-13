@@ -1,3 +1,4 @@
+using FocusTracker.Domain;
 using System.Globalization;
 using FocusTracker.Domain.Models;
 using Microsoft.EntityFrameworkCore;
@@ -167,13 +168,7 @@ namespace FocusTracker.Data.Cloud
             foreach (var appName in rows.Select(r => r.AppName).Distinct())
             {
                 if (known.Contains(appName)) continue;
-                db.TrackedPrograms.Add(new TrackedProgram
-                {
-                    Name = appName,
-                    Identifier = appName,
-                    Category = "Суміжні",
-                    IsTracked = true
-                });
+                db.TrackedPrograms.Add(ProgramDefaults.Create(appName));
             }
 
             await db.SaveChangesAsync(token);
@@ -213,8 +208,11 @@ namespace FocusTracker.Data.Cloud
         }
 
         // Так програма виглядає, коли її щойно знайшов трекер
-        private static bool HasDefaultSettings(TrackedProgram program) =>
-            program.Category == "Суміжні" && program.IsTracked && !program.IsHidden && !program.IgnoreIdle;
+        private static bool HasDefaultSettings(TrackedProgram program)
+        {
+            var initial = ProgramDefaults.Create(program.Identifier);
+            return program.Category == initial.Category && program.IsTracked && program.IsHidden == initial.IsHidden && !program.IgnoreIdle;
+        }
 
         private async Task<int> DownloadProgramsAsync(CloudStore cloud, Guid deviceId, CancellationToken token)
         {
