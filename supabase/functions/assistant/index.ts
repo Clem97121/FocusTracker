@@ -31,6 +31,7 @@ import { classifyDue, classifyNewPrograms, ensureProgramsSchema, executeProgramT
 import { describeReceipts, executeReceiptTool, receiptTools } from "./receipts.ts";
 import { bodyTools, describeBody, ensureBodySchema, executeBodyTool } from "./body.ts";
 import { type UserDay, userDay } from "./day.ts";
+import { indexMemory } from "./semantic.ts";
 import { describeLongTerm, ensureHistorySchema, executeHistoryTool, historyTools, refreshDays, summarizeNext, summaryDue } from "./history.ts";
 import { CONSOLIDATE_TASK, RECONCILE_TASK, describeMemory, ensureMemorySchema, executeMemoryTool, journalTool, memoryTools } from "./memory.ts";
 
@@ -182,6 +183,8 @@ async function tick(): Promise<string> {
     const today = (await userDay(sql, settings.timeZone)).day;
     // Цифри завершених днів для довгострокової пам'яті: лише SQL, раз на годину (history.ts)
     await refreshDays(sql, settings.timeZone, today);
+    // Вектори для пошуку за змістом (semantic.ts); збій ембедінгів не повинен зупиняти Коуча
+    await indexMemory(sql).catch((e) => console.error("ембедінги", e));
     const productive = local.hour >= settings.fromHour && local.hour < settings.toHour;
     const [state] = await sql`
       select plan_date::text as plan_date, review_date::text as review_date, last_check_at,
