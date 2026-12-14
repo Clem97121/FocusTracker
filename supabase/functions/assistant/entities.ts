@@ -1,4 +1,4 @@
-// Навички, обмеження й задачі, які Коуч створює або видаляє на прохання користувача.
+// Обмеження й видалення задач, які Коуч робить на прохання користувача (навички й задачі — growth.ts).
 // Записуються в ft_entities у форматі документів застосунку (CloudSyncService.Entities.cs, JSON camelCase)
 // від імені асистента: пристрої завантажують їх із синхронізацією, як зміни з іншого пристрою.
 
@@ -8,7 +8,6 @@ import type { BetaTool } from "npm:@anthropic-ai/sdk@0.128.0/resources/beta/mess
 type Sql = ReturnType<typeof postgres>;
 
 export const CLOUD_ASSISTANT_ID = "00000000-0000-4000-8000-0000a5515700";
-const DEFAULT_CATEGORY_COLOR = "#4A90D9";
 
 interface Entity {
   id: string;
@@ -16,19 +15,6 @@ interface Entity {
 }
 
 export const entityTools: BetaTool[] = [
-  {
-    name: "add_skill",
-    description: "Створити навичку (з'явиться на сторінці «Навички» на всіх пристроях). Категорію буде створено, якщо її ще немає.",
-    input_schema: {
-      type: "object",
-      properties: {
-        name: { type: "string", description: "Назва навички, напр. «Kubernetes»" },
-        category: { type: "string", description: "Назва категорії навичок, напр. «DevOps»" },
-      },
-      required: ["name", "category"],
-      additionalProperties: false,
-    },
-  },
   {
     name: "add_restriction",
     description: "Створити обмеження для програм на всіх пристроях: денний ліміт часу (за сумою пристроїв) і/або заборону в проміжок часу. Програми — як у статистиці: процеси ПК (dota2, steam) і назви програм телефону (YouTube, Instagram).",
@@ -69,8 +55,6 @@ export const entityTools: BetaTool[] = [
 
 export async function executeEntityTool(sql: Sql, name: string, input: Record<string, unknown>): Promise<string | null> {
   switch (name) {
-    case "add_skill":
-      return await addSkill(sql, String(input.name ?? "").trim(), String(input.category ?? "").trim());
     case "add_restriction":
       return await addRestriction(sql, input);
     case "delete_task":
@@ -80,21 +64,6 @@ export async function executeEntityTool(sql: Sql, name: string, input: Record<st
     default:
       return null;
   }
-}
-
-async function addSkill(sql: Sql, name: string, category: string): Promise<string> {
-  if (!name || !category) throw new Error("Потрібні назва навички й категорія");
-
-  const skills = await live(sql, "skill");
-  if (skills.some((s) => lower(s.data.name) === lower(name))) return `Навичка «${name}» вже є.`;
-
-  const categories = await live(sql, "category");
-  let categoryId = categories.find((c) => lower(c.data.name) === lower(category))?.id;
-  if (!categoryId) {
-    categoryId = await insert(sql, "category", { name: category, color: DEFAULT_CATEGORY_COLOR, sortOrder: categories.length });
-  }
-  await insert(sql, "skill", { name, categoryId, level: 1, xp: 0 });
-  return `Навичку «${name}» створено в категорії «${category}».`;
 }
 
 // Правила — ті самі, що на сторінці «Обмеження»: max_total_seconds (значення — хвилини) і time_interval («ГГ:ХХ–ГГ:ХХ»)

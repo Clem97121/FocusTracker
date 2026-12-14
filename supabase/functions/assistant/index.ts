@@ -27,6 +27,9 @@ import {
 } from "./escalation.ts";
 import type { Escalation } from "./escalation.ts";
 import { describeRestrictions, entityTools, executeEntityTool } from "./entities.ts";
+import {
+  GROWTH_TASK, PLAN_TASKS, describeGrowth, ensureGrowthSchema, executeGrowthTool, growthDue, growthTools, maintainGrowth, markGrowthReviewed,
+} from "./growth.ts";
 import { classifyDue, classifyNewPrograms, ensureProgramsSchema, executeProgramTool, programTools } from "./programs.ts";
 import { describeReceipts, executeReceiptTool, receiptTools } from "./receipts.ts";
 import { bodyTools, describeBody, ensureBodySchema, executeBodyTool } from "./body.ts";
@@ -57,7 +60,7 @@ const MIN_DAY_HOURS_FOR_REVIEW = 6;
 const sql = postgres(Deno.env.get("SUPABASE_DB_URL")!, { max: 3, prepare: false });
 const anthropic = new Anthropic(); // ключ — з ANTHROPIC_API_KEY
 
-type Kind = "check" | "offhours" | "plan" | "review" | "chat" | "consolidate" | "reconcile";
+type Kind = "check" | "offhours" | "plan" | "review" | "chat" | "consolidate" | "reconcile" | "growth";
 
 interface Settings {
   goals: string;
@@ -209,6 +212,20 @@ async function tick(): Promise<string> {
       await sql`update public.ft_assistant_state set goals_reconciled = ${goals} where id = 1`;
       await run("reconcile", settings, active);
       return "reconcile";
+    }
+
+    // Навички й задачі без моделі: вето, автовиконання за часом у програмах, досвід, прострочені (growth.ts)
+    await ensureGrowthSchema(sql);
+    const done = await maintainGrowth(sql, settings.timeZone, today).catch((e) => (console.error("задачі", e), [] as string[]));
+    if (done.length > 0) {
+      await sql`insert into public.ft_assistant_messages (role, kind, text, status) values ('assistant', 'chat', ${done.join("\n")}, 'done')`;
+    }
+    // Дерево навичок під цілі: одразу після зміни цілей і раз на тиждень — перед ранковим планом,
+    // щоб у плані вже були потрібні навички для задач
+    if (await growthDue(sql, goals)) {
+      await markGrowthReviewed(sql, goals);
+      await run("growth", settings, active);
+      return "growth";
     }
 
     // План — одразу після пробудження (day.ts бачить кінець нічної перерви). Якщо сну не видно
@@ -368,9 +385,13 @@ function systemPrompt(name: string): string {
   телефона (YouTube, Instagram, TikTok…): щоб заблокувати їх і там, додай ці назви до списку apps.
 - Відомі сайти в браузері на ПК рахуються окремо від браузера під назвою сайту (YouTube, LinkedIn, GitHub…),
   так само як на телефоні. Щоб заблокувати сайт, вкажи його назву — закриється лише вкладка; браузер не блокуй.
-- Задачу додавай (add_task), лише коли це справді допоможе: користувач попросив або план дня
-  містить конкретний крок, якого ще немає серед відкритих задач.
-- Навички (add_skill), обмеження (add_restriction) і видалення задач чи обмежень — лише коли користувач
+- Навички й задачі ведеш ти сам, бо йому важко робити це самому. Навички — сфери росту під його цілі й життя
+  (розділ «Навички й задачі»); дерево ти переглядаєш сам, коли змінюються цілі. Задачі на день ти ставиш у ранковому плані,
+  а протягом дня — коли він просить чи погоджується на крок. Задачі маленькі й конкретні; краще одна виконана, ніж п'ять забутих.
+  Коли він пише, що щось зробив («застелив», «погуляв», «доробив PR»), — одразу complete_task і коротко порадій (без пафосу).
+  Невиконані твої задачі самі прибираються наступного дня; якщо він постійно щось не робить — зменшуй крок або міняй його, а не дорікай.
+  Навички й задачі, створені ним, не видаляй і не змінюй без його прохання. Те, що він сам видалив («вето»), не створюй знову.
+- Обмеження (add_restriction) і видалення задач чи обмежень — лише коли користувач
   про це просить або явно погодився на твою пропозицію. Перед видаленням переконайся, що зрозумів, що саме.
 - Ти поступово пізнаєш користувача. Важливе довгострокове (факти про нього, що працює, що ні,
   домовленості) зберігай через remember у відповідний розділ профілю; якщо щось застаріло або
@@ -443,13 +464,16 @@ const TASKS: Record<Exclude<Kind, "chat">, string> = {
     "(прийде push на телефон, тож коротко: до ~600 символів). Формат: одне речення привітання з тим, як він спав " +
     "(тривалість і час, якщо відомо); 2–4 конкретні кроки на сьогодні під чинні цілі з урахуванням відкритих задач " +
     "і того, як пройшов учора (щоденник, «Останні 7 днів»: що не встиг, скільки було непродуктивного часу); " +
-    "за потреби одне застереження (мало сну — легший старт, учора переграв — коли гра). Без загальних порад і мотиваційних фраз.",
+    "за потреби одне застереження (мало сну — легший старт, учора переграв — коли гра). Без загальних порад і мотиваційних фраз." +
+    PLAN_TASKS,
   review: "Кінець його дня: він скоро лягає спати (або вже попрощався). Надішли ОДИН вечірній підсумок через send_message з kind = review " +
     "(push на телефон, до ~700 символів, без вступу). Що включити, лише те, що відомо з контексту: що зроблено для цілей і з ранкового плану, а що ні; " +
-    "продуктивний / непродуктивний час і головні програми; сон минулої ночі; їжа (ккал, якщо записано); кроки; де був (місця). " +
+    "які задачі виконано (і скільки XP), а які ні — без докорів; продуктивний / непродуктивний час і головні програми; сон минулої ночі; їжа (ккал, якщо записано); кроки; де був (місця). " +
     "Наприкінці — одна конкретна порада на завтра. Потім запиши цей день у щоденник через write_journal (детальніше, з урахуванням " +
     "сьогоднішнього чату; це той самий підсумок, окремого щоденникового повідомлення не треба) і, якщо дізнався щось довгострокове, збережи через remember.",
-  check: "Оціни, що відбувається, і виріши, чи потрібно втрутитися зараз. Якщо ні — не викликай жодного інструмента.",
+  check: "Оціни, що відбувається, і виріши, чи потрібно втрутитися зараз. Якщо з активності, місць чи чату однозначно видно, " +
+    "що відкриту задачу вже зроблено, — complete_task (без окремого повідомлення). Якщо втручатися не треба — не викликай жодного інструмента.",
+  growth: GROWTH_TASK,
   offhours: "День уже підсумовано, зараз пізній вечір чи ніч — його особистий час. Відпочинок — нормально, тож не нагадуй про цілі й план. " +
     "Перевір лише одне: чи не порушує він зараз своє правило (див. «Правила користувача» і скільки продуктивного часу вже є сьогодні). " +
     "Якщо порушує і фокус-режим дозволено — одразу start_focus для відволікаючих програм і коротко назви правило. " +
@@ -459,6 +483,7 @@ const TASKS: Record<Exclude<Kind, "chat">, string> = {
 function tools(kind: Kind, s: Settings): BetaTool[] {
   if (kind === "consolidate") return [...memoryTools, ...historyTools];
   if (kind === "reconcile") return memoryTools;
+  if (kind === "growth") return growthTools.filter((t) => t.name === "add_skill");
   const list: BetaTool[] = [];
   if (kind !== "chat") {
     list.push({
@@ -479,27 +504,7 @@ function tools(kind: Kind, s: Settings): BetaTool[] {
       },
     });
   }
-  list.push({
-    name: "add_task",
-    description: "Додати задачу до списку задач користувача (з'явиться на всіх пристроях). Навичка — одна з наявних, за назвою.",
-    input_schema: {
-      type: "object",
-      properties: {
-        title: { type: "string", description: "Коротка назва задачі" },
-        skill_name: { type: "string", description: "Назва наявної навички, до якої належить задача" },
-        estimated_minutes: { type: "integer", description: "Оцінка тривалості в хвилинах" },
-        difficulty: { type: "integer", description: "Складність 1–10 (необов'язково, за замовчуванням 3)" },
-        programs: {
-          type: "array",
-          items: { type: "string" },
-          description: "Програми ПК, у яких виконується задача: ідентифікатори процесів (code, WindowsTerminal) або назви сайтів " +
-            "(Djinni, LinkedIn, GitHub), як у статистиці. Досвід за задачу нараховується лише за час у цих програмах — без них буде 0 XP.",
-        },
-      },
-      required: ["title", "skill_name", "estimated_minutes", "programs"],
-      additionalProperties: false,
-    },
-  });
+  list.push(...growthTools);
   if (s.mayStartFocus) {
     list.push({
       name: "start_focus",
@@ -604,6 +609,7 @@ async function run(kind: Kind, s: Settings, active: Presence | null, event = fal
   const ignoredMuch = (escalation?.ignored ?? 0) >= PUSH_EVERYWHERE_AFTER;
   const target = (kind === "check" || kind === "offhours") && !ignoredMuch ? active?.device_id ?? null : null;
   let focusStarted = false;
+  let skillsCreated = false;
   const toolList = tools(kind, s);
   if (kind === "chat") toolList.push(endFocusTool, goodNightTool);
   const texts: string[] = [];
@@ -633,6 +639,7 @@ async function run(kind: Kind, s: Settings, active: Presence | null, event = fal
       try {
         const output = await executeTool(block.name, block.input as Record<string, unknown>, s, target, today);
         if (block.name === "start_focus") focusStarted = true;
+        if (block.name === "add_skill" && output.includes("створено")) skillsCreated = true;
         results.push({ type: "tool_result", tool_use_id: block.id, content: output });
       } catch (e) {
         results.push({ type: "tool_result", tool_use_id: block.id, content: errorText(e), is_error: true });
@@ -662,6 +669,10 @@ async function run(kind: Kind, s: Settings, active: Presence | null, event = fal
       values ('assistant', ${replyKind}, ${reply}, 'done')
       returning id`;
     if (event) await pushMessage(sql, { id: Number(sent.id), kind: replyKind, text: reply, target: null });
+  }
+  // Перегляд навичок: пояснення того, що створено, — у чат без push, щоб він міг видалити зайве
+  if (kind === "growth" && skillsCreated && texts.length > 0) {
+    await sql`insert into public.ft_assistant_messages (role, kind, text, status) values ('assistant', 'chat', ${texts.at(-1)!}, 'done')`;
   }
   // У перевірках і плані текст поза інструментами — міркування моделі, користувачу його не показуємо
   await sql`update public.ft_assistant_state set last_error = null where id = 1`;
@@ -738,8 +749,6 @@ async function executeTool(
       await pushMessage(sql, { id: Number(sent.id), kind, text, target });
       return "Надіслано.";
     }
-    case "add_task":
-      return await addTask(input);
     case "good_night": {
       await sql`update public.ft_assistant_state set review_requested = ${today}::date where id = 1`;
       const [state] = await sql`select review_date::text as review_date from public.ft_assistant_state where id = 1`;
@@ -774,60 +783,13 @@ async function executeTool(
       return `Фокус-режим увімкнено на ${minutes} хв; блокуються: ${apps.join(", ")}.`;
     }
     default: {
-      const result = await executeEntityTool(sql, name, input) ?? await executeProgramTool(sql, name, input)
+      const result = await executeGrowthTool(sql, name, input, s.timeZone, today) ?? await executeEntityTool(sql, name, input) ?? await executeProgramTool(sql, name, input)
         ?? await executeMemoryTool(sql, name, input, today)
         ?? await executeHistoryTool(sql, name, input, s.timeZone) ?? await executeBodyTool(sql, name, input, s.timeZone, today) ?? await executePlaceTool(sql, name, input, s.timeZone) ?? await executeReceiptTool(name, input, today);
       if (result !== null) return result;
       throw new Error(`Невідомий інструмент ${name}`);
     }
   }
-}
-
-// Задача у форматі TaskDoc застосунку (CloudSyncService.Entities.cs, JSON camelCase)
-async function addTask(input: Record<string, unknown>): Promise<string> {
-  const title = String(input.title ?? "").trim();
-  const skillName = String(input.skill_name ?? "").trim();
-  if (!title) throw new Error("Порожня назва задачі");
-
-  const skills = await sql`
-    select sync_id::text as id, data->>'name' as name from public.ft_entities
-    where kind = 'skill' and not deleted and data is not null`;
-  if (skills.length === 0) {
-    throw new Error("У користувача ще немає жодної навички, а задача мусить належати навичці. Запропонуй йому створити навичку на сторінці «Навички».");
-  }
-  const lower = skillName.toLowerCase();
-  const skill = skills.find((k) => String(k.name).toLowerCase() === lower)
-    ?? skills.find((k) => String(k.name).toLowerCase().includes(lower) && lower.length > 0);
-  if (!skill) {
-    throw new Error(`Навички «${skillName}» немає. Наявні: ${skills.map((k) => k.name).join(", ")}`);
-  }
-
-  const programs = [...new Set((Array.isArray(input.programs) ? input.programs : [])
-    .map((p) => String(p).trim())
-    .filter((p) => p && p.toLowerCase() !== FOCUS_TRACKER_APP))];
-  if (programs.length === 0) {
-    throw new Error("Вкажи програми чи сайти, у яких виконується задача: без них за неї буде 0 XP.");
-  }
-
-  const settings = await loadSettings();
-  const doc = {
-    title,
-    description: "",
-    skillId: skill.id,
-    estimatedMinutes: Math.min(Math.max(Math.round(Number(input.estimated_minutes) || 30), 1), 600),
-    difficulty: Math.min(Math.max(Math.round(Number(input.difficulty) || 3), 1), 10),
-    // Застосунок зберігає дату створення за місцевим часом, без зсуву
-    dateCreated: zoned(new Date(), settings?.timeZone ?? "UTC").iso,
-    completed: false,
-    earnedXp: null,
-    activeSeconds: null,
-    isPassive: false,
-    programs,
-  };
-  await sql`
-    insert into public.ft_entities (kind, sync_id, data, deleted, updated_at, updated_by, synced_at)
-    values ('task', gen_random_uuid(), ${sql.json(doc)}, false, now(), ${CLOUD_ASSISTANT_ID}, now())`;
-  return `Задачу «${title}» додано до навички «${skill.name}» (програми: ${programs.join(", ")}).`;
 }
 
 // ===================== Контекст =====================
@@ -967,8 +929,8 @@ async function describeNow(s: Settings, active: Presence | null, day: UserDay): 
   if (places) out.push(places);
   out.push(await describeReceipts(day.day));
 
-  out.push("## Задачі");
-  out.push(await describeTasks(tz, day.start));
+  out.push("## Навички й задачі");
+  out.push(await describeGrowth(sql, tz, day.start));
 
   out.push("## Обмеження");
   out.push(await describeRestrictions(sql));
@@ -1096,30 +1058,6 @@ async function describeWeek(day: UserDay): Promise<string> {
     const start = day.starts.get(date);
     lines.push(`${date.slice(8, 10)}.${date.slice(5, 7)} ${weekday}${start ? ` (з ${start.slice(11)})` : ""}: ` +
       `${[...categories].map(([c, t]) => `${c} ${duration(t)}`).join(", ")}; топ: ${top.join(", ")}`);
-  }
-  return lines.join("\n") + "\n";
-}
-
-async function describeTasks(tz: string, dayStart: string): Promise<string> {
-  const skills = new Map<string, string>();
-  for (const k of await sql`select sync_id::text as id, data->>'name' as name from public.ft_entities where kind = 'skill' and not deleted`) {
-    skills.set(k.id, k.name);
-  }
-  const tasks = await sql`
-    select data, updated_at from public.ft_entities
-    where kind = 'task' and not deleted and data is not null`;
-
-  const open = tasks.filter((t) => !t.data.completed);
-  const doneToday = tasks.filter((t) =>
-    t.data.completed && zoned(new Date(t.updated_at), tz).iso.slice(0, 16) >= dayStart).length;
-
-  const lines = [`Навички: ${[...skills.values()].join(", ") || "(немає)"}`];
-  lines.push(`Виконано сьогодні: ${doneToday}. Відкриті:`);
-  if (open.length === 0) lines.push("(немає відкритих задач)");
-  for (const t of open.slice(0, 15)) {
-    const d = t.data;
-    const created = typeof d.dateCreated === "string" ? `${d.dateCreated.slice(8, 10)}.${d.dateCreated.slice(5, 7)}` : "?";
-    lines.push(`- ${d.title} [${skills.get(d.skillId) ?? "?"}], ~${d.estimatedMinutes} хв, створено ${created}`);
   }
   return lines.join("\n") + "\n";
 }
