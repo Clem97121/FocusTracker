@@ -78,15 +78,17 @@ A productivity assistant built on the Claude API that runs in the cloud: the Sup
 Function `supabase/functions/assistant`, woken by `pg_cron` every 5 minutes and by a trigger on new
 chat messages. It is shared by all devices and keeps working while any particular PC is off.
 Cloud sync must be configured; in «Налаштування» → «Коуч» enable it and write goals in priority
-order, productive hours and optional rules. The Anthropic API key lives only in Supabase
+order, optional rules and the check interval. There are no fixed productive hours: the assistant
+infers the user's rhythm (wake time, usual bedtime, history). API keys (Gemini / Anthropic) live only in Supabase
 (Edge Functions → Secrets). One-time setup of the function: `supabase/README.md`.
 
 - The app uploads presence and the programs and window titles in focus (kept 3 hours), sets up
   the cron job and chat trigger on its first sync and after «Зберегти», shows the function's
   messages and applies the shared focus mode.
-- During productive hours, while the user is at some device, the function checks every N minutes
-  against the goals and answers with nothing, a nudge, a question, a plan or a focus mode. At the
-  start of productive hours it proposes a plan, at the end it sums the day up.
+- Through the user's waking day (from wake-up until the evening review), while the user is at some
+  device, the function checks every N minutes against the goals and rules and answers with nothing, a
+  nudge, a question or a focus mode. It sends a plan right after waking and a review before the usual
+  bedtime; after the review only the user's rules are checked, every 30+ minutes.
 - Messages appear in the bottom-right corner on top of other windows; «Відповісти» opens the
   «Коуч» page with the shared chat.
 - Focus mode (if allowed) closes the listed distracting programs on all devices until it ends,

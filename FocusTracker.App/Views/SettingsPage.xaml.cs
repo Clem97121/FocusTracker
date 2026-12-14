@@ -355,18 +355,15 @@ namespace FocusTracker.App.Views
             if (JarvisModelBox.SelectedIndex < 0) JarvisModelBox.SelectedIndex = 0;
             GoalsBox.Text = s.Goals;
             RulesBox.Text = s.JarvisRules;
-            FromHourBox.Text = s.ProductiveFromHour.ToString();
-            ToHourBox.Text = s.ProductiveToHour.ToString();
             CheckMinutesBox.Text = s.JarvisCheckMinutes.ToString();
             MayFocusBox.IsChecked = s.JarvisMayStartFocus;
         }
 
         private async void SaveJarvis_Click(object sender, RoutedEventArgs e)
         {
-            if (!int.TryParse(FromHourBox.Text, out var from) || !int.TryParse(ToHourBox.Text, out var to) || from >= to
-                || !int.TryParse(CheckMinutesBox.Text, out var minutes))
+            if (!int.TryParse(CheckMinutesBox.Text, out var minutes))
             {
-                JarvisStatusText.Text = "Перевірте години (з < до) і інтервал.";
+                JarvisStatusText.Text = "Перевірте інтервал (хвилини).";
                 return;
             }
 
@@ -378,8 +375,6 @@ namespace FocusTracker.App.Views
                     s.JarvisModel = JarvisModelBox.SelectedValue as string ?? AppSettings.DefaultJarvisModel;
                     s.Goals = GoalsBox.Text.Trim();
                     s.JarvisRules = RulesBox.Text.Trim();
-                    s.ProductiveFromHour = from;
-                    s.ProductiveToHour = to;
                     s.JarvisCheckMinutes = minutes;
                     s.JarvisMayStartFocus = MayFocusBox.IsChecked == true;
                     s.SharedSettingsDirty = true;

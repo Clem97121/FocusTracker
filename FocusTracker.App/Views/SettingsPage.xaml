@@ -162,7 +162,7 @@
                            Margin="0 0 0 8"/>
 
                 <TextBlock Foreground="{StaticResource MutedTextBrush}" FontSize="13" TextWrapping="Wrap" Margin="0 0 0 15"
-                           Text="Асистент продуктивності на базі Claude, що працює в хмарі (функція Supabase) і спільний для всіх пристроїв. У продуктивні години раз на кілька хвилин дивиться, що ви робите (програми й заголовки вікон за останню годину, статистика всіх пристроїв, задачі), порівнює з цілями й за потреби нагадує, пропонує план або вмикає фокус-режим. Потрібна синхронізація вище; ключ Anthropic API задається в Supabase → Edge Functions → Secrets. Заголовки вікон зберігаються у вашій базі 3 години й надсилаються в Anthropic."/>
+                           Text="Особистий асистент, що працює в хмарі (функція Supabase) і спільний для всіх пристроїв. Сам визначає ваш ритм дня з історії (коли прокидаєтесь, працюєте, відпочиваєте, лягаєте): після пробудження надсилає план, протягом дня раз на кілька хвилин дивиться, що ви робите (програми й заголовки вікон, статистика всіх пристроїв, задачі), порівнює з цілями й правилами і за потреби нагадує або вмикає фокус-режим, перед сном підбиває підсумок. Модель обирається нижче (Gemini безкоштовна, Claude — платна); ключі задаються в Supabase → Edge Functions → Secrets. Потрібна синхронізація вище. Заголовки вікон зберігаються у вашій базі 3 години й надсилаються обраній моделі (Google або Anthropic)."/>
 
                 <CheckBox x:Name="JarvisEnabledBox"
                           Content="Увімкнути асистента"
@@ -204,11 +204,7 @@
                          Margin="0 0 0 10"/>
 
                 <StackPanel Orientation="Horizontal" Margin="0 0 0 10">
-                    <TextBlock Text="Продуктивні години з" Foreground="White" VerticalAlignment="Center"/>
-                    <TextBox x:Name="FromHourBox" Width="50" Margin="8 0" Style="{StaticResource TextBoxStyle}"/>
-                    <TextBlock Text="до" Foreground="White" VerticalAlignment="Center"/>
-                    <TextBox x:Name="ToHourBox" Width="50" Margin="8 0" Style="{StaticResource TextBoxStyle}"/>
-                    <TextBlock Text="перевіряти кожні" Foreground="White" VerticalAlignment="Center" Margin="10 0 0 0"/>
+                    <TextBlock Text="Перевіряти кожні" Foreground="White" VerticalAlignment="Center"/>
                     <TextBox x:Name="CheckMinutesBox" Width="50" Margin="8 0" Style="{StaticResource TextBoxStyle}"/>
                     <TextBlock Text="хв" Foreground="White" VerticalAlignment="Center"/>
                 </StackPanel>
