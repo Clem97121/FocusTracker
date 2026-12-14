@@ -1,5 +1,6 @@
 ﻿using FocusTracker.App.Helpers;
 using FocusTracker.App.Services;
+using FocusTracker.Core.Services;
 using FocusTracker.Data;
 using FocusTracker.App.Jarvis;
 using FocusTracker.Data.Cloud;
@@ -54,11 +55,35 @@ namespace FocusTracker.App.Views
                 IdleSlider.Value = _settings.Current.IdleThresholdMinutes;
             });
             cloud.SettingsPulled += pulled;
+
+            var bridge = App.Services.GetRequiredService<BrowserBridge>();
+            Action extensionChanged = () => Dispatcher.Invoke(() => ShowExtensionStatus(bridge));
+            bridge.StatusChanged += extensionChanged;
+            ShowExtensionStatus(bridge);
+
             Unloaded += (_, _) =>
             {
                 _sync.StatusChanged -= OnSyncStatusChanged;
                 cloud.SettingsPulled -= pulled;
+                bridge.StatusChanged -= extensionChanged;
             };
+        }
+
+        private void ShowExtensionStatus(BrowserBridge bridge) =>
+            ExtensionStatusText.Text = !bridge.IsListening
+                ? $"Порт {BrowserBridge.Port} зайнятий, розширення не зможе підключитись (деталі в журналі)."
+                : bridge.ConnectedCount switch
+                {
+                    0 => "Розширення не підключене.",
+                    1 => "Підключено: 1 браузер.",
+                    var n => $"Підключено браузерів: {n}.",
+                };
+
+        private void OpenExtensionFolder_Click(object sender, RoutedEventArgs e)
+        {
+            BrowserExtensionFiles.Install();
+            System.IO.Directory.CreateDirectory(BrowserExtensionFiles.Folder);
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"\"{BrowserExtensionFiles.Folder}\"") { UseShellExecute = true });
         }
 
         private readonly CloudSyncRunner _sync;

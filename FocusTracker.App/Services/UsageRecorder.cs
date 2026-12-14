@@ -1,4 +1,4 @@
-using FocusTracker.App.Helpers;
+﻿using FocusTracker.App.Helpers;
 using FocusTracker.Data.Services;
 using FocusTracker.Domain;
 using FocusTracker.Domain.Interfaces;
@@ -135,7 +135,9 @@ namespace FocusTracker.App.Services
 
             if (isTab)
             {
-                BrowserTab.CloseActive(browser!);
+                // Розширення закриває саме цю вкладку; без нього — Ctrl+W у браузері у фокусі
+                if (!_services.GetRequiredService<FocusTracker.Core.Services.BrowserBridge>().TryCloseTab(appName))
+                    BrowserTab.CloseActive(browser!);
             }
             else
             {
