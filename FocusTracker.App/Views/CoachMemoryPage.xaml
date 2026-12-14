@@ -18,7 +18,7 @@
                         Click="Save_Click"
                         Style="{StaticResource AccentButtonStyle}"/>
             </StackPanel>
-            <TextBlock x:Name="StatusText" Foreground="Gray" FontSize="13" TextWrapping="Wrap" Margin="0 10 0 0"
+            <TextBlock x:Name="StatusText" Foreground="{StaticResource MutedTextBrush}" FontSize="13" TextWrapping="Wrap" Margin="0 10 0 0"
                        Text="Це те, що Коуч пам'ятає про вас. Виправте чи зітріть що завгодно — він користуватиметься вашою версією."/>
         </StackPanel>
 
@@ -29,7 +29,7 @@
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
                             <StackPanel Margin="0 6">
-                                <TextBlock Text="{Binding Title}" Foreground="Gray" FontSize="13" Margin="0 0 0 3"/>
+                                <TextBlock Text="{Binding Title}" Foreground="{StaticResource MutedTextBrush}" FontSize="13" Margin="0 0 0 3"/>
                                 <TextBox Text="{Binding Content, UpdateSourceTrigger=PropertyChanged}"
                                          Style="{StaticResource TextBoxStyle}"
                                          AcceptsReturn="True" TextWrapping="Wrap" MinHeight="40"/>
@@ -40,12 +40,12 @@
 
                 <TextBlock Text="Щоденник" FontSize="18" FontWeight="Bold" Foreground="White" Margin="0 20 0 6"/>
                 <TextBlock x:Name="JournalEmpty" Text="Записів ще немає: Коуч робить їх увечері, після підсумку дня."
-                           Foreground="Gray" FontSize="13" Visibility="Collapsed"/>
+                           Foreground="{StaticResource MutedTextBrush}" FontSize="13" Visibility="Collapsed"/>
                 <ItemsControl x:Name="JournalItems">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
                             <DockPanel Margin="0 6">
-                                <TextBlock DockPanel.Dock="Top" Text="{Binding Header}" Foreground="Gray" FontSize="13" Margin="0 0 0 3"/>
+                                <TextBlock DockPanel.Dock="Top" Text="{Binding Header}" Foreground="{StaticResource MutedTextBrush}" FontSize="13" Margin="0 0 0 3"/>
                                 <Button DockPanel.Dock="Right" Content="Видалити"
                                         Width="100" Height="30" Margin="10 0 0 0" VerticalAlignment="Top"
                                         Click="DeleteDay_Click"

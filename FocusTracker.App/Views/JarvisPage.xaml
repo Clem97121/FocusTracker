@@ -7,7 +7,7 @@
 
         <!-- Стан і дії -->
         <StackPanel DockPanel.Dock="Top" Margin="0 0 0 10">
-            <TextBlock x:Name="StatusText" Foreground="Gray" FontSize="13" TextWrapping="Wrap"/>
+            <TextBlock x:Name="StatusText" Foreground="{StaticResource MutedTextBrush}" FontSize="13" TextWrapping="Wrap"/>
             <StackPanel Orientation="Horizontal" Margin="0 10 0 0">
                 <Button x:Name="CheckNowButton"
                         Content="Що мені зараз робити?"
@@ -18,6 +18,7 @@
                         Content="Що ти про мене знаєш"
                         Width="220" Height="30"
                         Margin="10 0 0 0"
+                        Visibility="Collapsed"
                         Click="Memory_Click"
                         Style="{StaticResource AccentButtonStyle}"/>
                 <Button x:Name="AskStopFocusButton"
@@ -45,7 +46,7 @@
                     Width="120" Height="30"
                     Margin="10 0 0 0"
                     Click="Send_Click"
-                    Style="{StaticResource AccentButtonStyle}"/>
+                    Style="{StaticResource HighlightButtonStyle}"/>
             <TextBox x:Name="InputBox"
                      Style="{StaticResource TextBoxStyle}"
                      KeyDown="InputBox_KeyDown"/>
@@ -63,7 +64,7 @@
                                 HorizontalAlignment="{Binding Alignment}"
                                 Background="{Binding Background}">
                             <StackPanel>
-                                <TextBlock Text="{Binding Header}" Foreground="Gray" FontSize="11" Margin="0 0 0 3"/>
+                                <TextBlock Text="{Binding Header}" Foreground="{StaticResource MutedTextBrush}" FontSize="11" Margin="0 0 0 3"/>
                                 <TextBlock Text="{Binding Text}" Foreground="White" FontSize="14" TextWrapping="Wrap"/>
                             </StackPanel>
                         </Border>

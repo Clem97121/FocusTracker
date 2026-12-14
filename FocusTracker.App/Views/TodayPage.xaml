@@ -8,7 +8,7 @@
             <DockPanel Margin="0 0 0 16">
                 <Button x:Name="FocusButton" DockPanel.Dock="Right" Height="40" MinWidth="200" Padding="16 0"
                         Content="Попросити фокус" Click="Focus_Click"
-                        Style="{StaticResource AccentButtonStyle}"/>
+                        Style="{StaticResource HighlightButtonStyle}" Margin="0"/>
                 <StackPanel VerticalAlignment="Center">
                     <TextBlock x:Name="DateText" FontSize="13" Foreground="{StaticResource MutedTextBrush}"/>
                     <TextBlock x:Name="FocusText" FontSize="13" Margin="0 4 0 0" TextWrapping="Wrap"

@@ -9,12 +9,6 @@
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto">
         <StackPanel Margin="20">
 
-            <TextBlock Text="Статистика за день"
-                       FontSize="24"
-                       FontWeight="Bold"
-                       Foreground="White"
-                       Margin="0 0 0 10"/>
-
             <!-- Пристрій (лише коли є інші пристрої з хмари) -->
             <ComboBox ItemsSource="{Binding Devices}"
                       SelectedItem="{Binding SelectedDevice, Mode=TwoWay}"
@@ -109,7 +103,7 @@
 
             <!-- Список програм -->
             <TextBlock Text="Розподіл часу по програмах за день"
-                       FontSize="20"
+                       FontSize="16"
                        FontWeight="Bold"
                        Foreground="White"
                        Margin="0 0 0 10"/>
