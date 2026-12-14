@@ -145,6 +145,20 @@ namespace FocusTracker.Data.Cloud
             insert into public.ft_assistant_state (id) values (1) on conflict (id) do nothing;
             alter table public.ft_assistant_state enable row level security;
 
+            -- Знімки екрана для Коуча (лише якщо їх увімкнули на ПК). Функція описує знімок текстом
+            -- і одразу стирає картинку; описи живуть 7 днів
+            create table if not exists public.ft_screenshots (
+                id bigserial primary key,
+                device_id uuid not null,
+                taken_at timestamptz not null default now(),
+                app text not null default '',
+                title text not null default '',
+                image text,
+                description text
+            );
+            create index if not exists ft_screenshots_taken_at on public.ft_screenshots (taken_at);
+            alter table public.ft_screenshots enable row level security;
+
             -- Токени Firebase телефонів: хмарна функція надсилає на них push із повідомленнями Коуча
             create table if not exists public.ft_push_tokens (
                 device_id uuid primary key references public.ft_devices(device_id) on delete cascade,
@@ -174,7 +188,7 @@ namespace FocusTracker.Data.Cloud
             declare t text;
             begin
                 foreach t in array array['ft_devices', 'ft_hourly_usage', 'ft_programs', 'ft_program_icons', 'ft_entities',
-                    'ft_activity', 'ft_assistant_settings', 'ft_presence', 'ft_recent_activity', 'ft_assistant_messages', 'ft_focus', 'ft_push_tokens']
+                    'ft_activity', 'ft_assistant_settings', 'ft_presence', 'ft_recent_activity', 'ft_assistant_messages', 'ft_focus', 'ft_push_tokens', 'ft_screenshots']
                 loop
                     execute format('revoke all on public.%I from anon', t);
                     execute format('grant select, insert, update, delete on public.%I to authenticated', t);
@@ -198,7 +212,7 @@ namespace FocusTracker.Data.Cloud
             """;
 
         // Змінюється, коли SchemaSql отримує нові таблиці: пристрої перевіряють схему заново
-        public const int SchemaVersion = 8;
+        public const int SchemaVersion = 9;
 
         private readonly string _connectionString;
 

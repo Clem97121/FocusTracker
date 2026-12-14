@@ -208,6 +208,51 @@
 
             <Border Style="{StaticResource CardStyle}" Margin="0 0 0 16">
                 <StackPanel>
+                <TextBlock Text="Знімки екрана для Коуча"
+                           FontSize="16"
+                           FontWeight="SemiBold"
+                           Foreground="White"
+                           Margin="0 0 0 8"/>
+
+                <TextBlock Foreground="{StaticResource MutedTextBrush}" FontSize="13" TextWrapping="Wrap" Margin="0 0 0 15"
+                           Text="Лише на цьому комп'ютері. Поки ви за ним, раз на кілька хвилин програма знімає монітор з активним вікном (зменшено до 1280 px) і відправляє у вашу базу. Коуч просить модель описати знімок одним-двома реченнями, зберігає лише цей опис (7 днів), а картинку одразу стирає. Знімок бачить обрана модель: Claude або Gemini (безкоштовний Gemini може використовувати дані для навчання). Програми й сайти зі списку нижче не знімаються."/>
+
+                <CheckBox x:Name="ScreenshotsEnabledBox"
+                          Content="Показувати Коучу знімки екрана"
+                          Style="{StaticResource LeftAlignedCheckBox}"
+                          Margin="0 0 0 10"/>
+
+                <StackPanel Orientation="Horizontal" Margin="0 0 0 10">
+                    <TextBlock Text="Знімати кожні" Foreground="White" VerticalAlignment="Center"/>
+                    <TextBox x:Name="ScreenshotMinutesBox" Width="50" Margin="8 0" Style="{StaticResource TextBoxStyle}"/>
+                    <TextBlock Text="хв" Foreground="White" VerticalAlignment="Center"/>
+                </StackPanel>
+
+                <TextBlock Text="Не знімати, якщо назва програми чи заголовок вікна містить (через кому)" Foreground="White" Margin="0 0 0 5"/>
+                <TextBox x:Name="ScreenshotExcludedBox"
+                         Style="{StaticResource TextBoxStyle}"
+                         AcceptsReturn="True"
+                         TextWrapping="Wrap"
+                         Height="60"
+                         VerticalContentAlignment="Top"
+                         VerticalScrollBarVisibility="Auto"
+                         Margin="0 0 0 10"/>
+
+                <StackPanel Orientation="Horizontal">
+                    <Button Content="Зберегти"
+                            Width="150" Height="30"
+                            Click="SaveScreenshots_Click"
+                            Style="{StaticResource AccentButtonStyle}"/>
+                    <TextBlock x:Name="ScreenshotsStatusText"
+                               Foreground="{StaticResource MutedTextBrush}"
+                               VerticalAlignment="Center"
+                               Margin="15 0 0 0"/>
+                </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource CardStyle}" Margin="0 0 0 16">
+                <StackPanel>
                 <TextBlock Text="Оновлення"
                            FontSize="16"
                            FontWeight="SemiBold"

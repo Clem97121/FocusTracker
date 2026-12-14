@@ -46,12 +46,15 @@ export function toRequest(params: MessageCreateParamsNonStreaming) {
   return {
     systemInstruction: { parts: [{ text: system }] },
     contents: toContents(params.messages),
-    tools: [{
-      functionDeclarations: (params.tools ?? []).map((tool) => {
-        const t = tool as { name: string; description?: string; input_schema: unknown };
-        return { name: t.name, description: t.description, parametersJsonSchema: t.input_schema };
-      }),
-    }],
+    // Порожній список функцій Gemini не приймає — тоді без інструментів зовсім
+    ...((params.tools ?? []).length === 0 ? {} : {
+      tools: [{
+        functionDeclarations: (params.tools ?? []).map((tool) => {
+          const t = tool as { name: string; description?: string; input_schema: unknown };
+          return { name: t.name, description: t.description, parametersJsonSchema: t.input_schema };
+        }),
+      }],
+    }),
     generationConfig: {
       maxOutputTokens: params.max_tokens,
       thinkingConfig: { thinkingLevel: effort === "low" ? "LOW" : "MEDIUM" },

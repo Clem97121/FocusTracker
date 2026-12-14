@@ -93,6 +93,21 @@ namespace FocusTracker.Data.Cloud
             await command.ExecuteNonQueryAsync(token);
         }
 
+        // Знімок екрана для Коуча: JPEG як data URL, як і фото з телефона. Функція опише його й зітре картинку
+        public async Task InsertScreenshotAsync(Guid deviceId, string app, string title, byte[] jpeg, CancellationToken token = default)
+        {
+            await using var connection = await OpenAsync(token);
+            await using var command = new NpgsqlCommand("""
+                insert into public.ft_screenshots (device_id, app, title, image)
+                values (@device, @app, @title, @image);
+                """, connection);
+            command.Parameters.AddWithValue("device", deviceId);
+            command.Parameters.AddWithValue("app", app);
+            command.Parameters.AddWithValue("title", title);
+            command.Parameters.AddWithValue("image", "data:image/jpeg;base64," + Convert.ToBase64String(jpeg));
+            await command.ExecuteNonQueryAsync(token);
+        }
+
         // Повідомлення користувача; тригер у базі одразу кличе функцію асистента
         public async Task<long> InsertUserMessageAsync(Guid deviceId, string text, CancellationToken token = default)
         {

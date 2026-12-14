@@ -36,6 +36,11 @@ namespace FocusTracker.App.Jarvis
         private DateTime? _appliedFocusUpdatedAt;
         private bool _focusFromCloud;
         private string? _lastLoggedError;
+        private DateTime _lastScreenshotAt = DateTime.MinValue;
+
+        // Знімок активного монітора для Коуча: (програма, заголовок, JPEG) або null, якщо знімати не можна.
+        // Задає застосунок; перевірку виключень робить сам.
+        public Func<Task<(string App, string Title, byte[] Jpeg)?>>? CaptureScreen { get; set; }
 
         public CloudAssistant(SettingsStore settings, CloudSyncService sync, RecentActivityLog recent, FocusMode focus)
         {
@@ -114,6 +119,7 @@ namespace FocusTracker.App.Jarvis
                     await UploadActivityAsync(store, presence, token);
                     _lastUploadAt = DateTime.Now;
                 }
+                await UploadScreenshotAsync(store, presence.LastInput, token);
                 await PollMessagesAsync(store, token);
                 await ApplyFocusAsync(store, token);
                 State = await store.GetAssistantStateAsync(token);
@@ -231,6 +237,28 @@ namespace FocusTracker.App.Jarvis
                 .ToList();
             await store.UploadRecentActivityAsync(s.DeviceId, items, token);
             _recentWatermark = startedAt - TimeSpan.FromSeconds(5);
+        }
+
+        // Раз на ScreenshotMinutes, лише коли користувач за цим ПК. Помилка знімка не ламає решту обміну.
+        private async Task UploadScreenshotAsync(CloudStore store, DateTime lastInput, CancellationToken token)
+        {
+            var s = _settings.Current;
+            if (!s.ScreenshotsEnabled || CaptureScreen == null) return;
+            if (!ScreenshotPolicy.IsDue(DateTime.Now, _lastScreenshotAt, lastInput, s.ScreenshotMinutes)) return;
+            _lastScreenshotAt = DateTime.Now;
+
+            (string App, string Title, byte[] Jpeg)? shot;
+            try
+            {
+                shot = await CaptureScreen();
+            }
+            catch (Exception ex)
+            {
+                AppLog.Error("Не вдалося зробити знімок екрана", ex);
+                return;
+            }
+            if (shot is not { } value) return;
+            await store.InsertScreenshotAsync(s.DeviceId, value.App, value.Title, value.Jpeg, token);
         }
 
         private async Task PollMessagesAsync(CloudStore store, CancellationToken token)

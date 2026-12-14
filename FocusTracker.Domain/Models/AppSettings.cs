@@ -1,5 +1,7 @@
 namespace FocusTracker.Domain.Models;
 
+using FocusTracker.Domain;
+
 public class AppSettings
 {
     public const int DefaultIdleThresholdMinutes = 3;
@@ -50,6 +52,16 @@ public class AppSettings
     // Час зміни хмарного рядка (за годинником сервера), який уже застосовано на цьому пристрої
     public DateTime? SharedSettingsSyncedAtUtc { get; set; }
 
+    // === Знімки екрана для Коуча (лише цей пристрій, за замовчуванням вимкнено)
+    public const int DefaultScreenshotMinutes = 10;
+
+    public bool ScreenshotsEnabled { get; set; }
+
+    public int ScreenshotMinutes { get; set; } = DefaultScreenshotMinutes;
+
+    // Слова через кому чи з нового рядка: програма чи заголовок вікна з ними не знімаються
+    public string ScreenshotExcluded { get; set; } = ScreenshotPolicy.DefaultExcluded;
+
     public AppSettings Clone() => (AppSettings)MemberwiseClone();
 
     public AppSettings Normalized()
@@ -59,6 +71,8 @@ public class AppSettings
         copy.ProductiveFromHour = Math.Clamp(ProductiveFromHour, 0, 23);
         copy.ProductiveToHour = Math.Clamp(ProductiveToHour, 1, 24);
         copy.JarvisCheckMinutes = Math.Clamp(JarvisCheckMinutes, 5, 120);
+        copy.ScreenshotMinutes = Math.Clamp(ScreenshotMinutes, 3, 120);
+        copy.ScreenshotExcluded ??= string.Empty;
         if (string.IsNullOrWhiteSpace(copy.JarvisModel))
             copy.JarvisModel = DefaultJarvisModel;
         if (copy.DeviceId == Guid.Empty)

@@ -1,4 +1,4 @@
-using FocusTracker.App.Helpers;
+﻿using FocusTracker.App.Helpers;
 using FocusTracker.App.Services;
 using FocusTracker.Data;
 using FocusTracker.App.Jarvis;
@@ -40,6 +40,7 @@ namespace FocusTracker.App.Views
             }
 
             LoadJarvisSettings();
+            LoadScreenshotSettings();
             LoadOwner();
 
             _sync = App.Services.GetRequiredService<CloudSyncRunner>();
@@ -282,6 +283,42 @@ namespace FocusTracker.App.Views
                 OwnerStatusText.Text = $"Не вдалося прив'язати: {ex.Message}";
             }
             BindOwnerButton.IsEnabled = true;
+        }
+
+        private void LoadScreenshotSettings()
+        {
+            var s = _settings.Current;
+            ScreenshotsEnabledBox.IsChecked = s.ScreenshotsEnabled;
+            ScreenshotMinutesBox.Text = s.ScreenshotMinutes.ToString();
+            ScreenshotExcludedBox.Text = s.ScreenshotExcluded;
+        }
+
+        private void SaveScreenshots_Click(object sender, RoutedEventArgs e)
+        {
+            if (!int.TryParse(ScreenshotMinutesBox.Text.Trim(), out var minutes))
+            {
+                ScreenshotsStatusText.Text = "Інтервал — ціле число хвилин";
+                return;
+            }
+            try
+            {
+                _settings.Update(s =>
+                {
+                    s.ScreenshotsEnabled = ScreenshotsEnabledBox.IsChecked == true;
+                    s.ScreenshotMinutes = minutes;
+                    s.ScreenshotExcluded = string.Join(", ", ScreenshotPolicy.ParseExcluded(ScreenshotExcludedBox.Text));
+                });
+                LoadScreenshotSettings();
+                var s = _settings.Current;
+                ScreenshotsStatusText.Text = !s.ScreenshotsEnabled ? "Збережено: вимкнено"
+                    : s.JarvisEnabled && _sync.IsConfigured ? $"Збережено: кожні {s.ScreenshotMinutes} хв"
+                    : "Збережено, але знімки йдуть лише з увімкненим Коучем і синхронізацією";
+            }
+            catch (Exception ex)
+            {
+                AppLog.Error("Не вдалося зберегти налаштування знімків", ex);
+                ScreenshotsStatusText.Text = "Не вдалося зберегти";
+            }
         }
 
         private void LoadJarvisSettings()
