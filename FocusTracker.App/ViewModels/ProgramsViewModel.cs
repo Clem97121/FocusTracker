@@ -76,11 +76,28 @@ namespace FocusTracker.App.ViewModels
             foreach (var program in programs)
             {
                 await _programService.UpdateDisplayNameAndIconIfNeededAsync(program);
+                var lastCategory = program.Category;
                 program.PropertyChanged += async (_, e) =>
                 {
-                    if (e.PropertyName is nameof(TrackedProgram.IsHidden) or nameof(TrackedProgram.Category))
-                        App.Current.Dispatcher.BeginInvoke(Apply);
+                    if (e.PropertyName == nameof(TrackedProgram.Category))
+                    {
+                        // Коли рядок прибирається зі списку, ComboBox скидає прив'язане значення в null.
+                        // Не зберігаємо це й повертаємо категорію, інакше перебудова списку зациклюється.
+                        if (string.IsNullOrWhiteSpace(program.Category))
+                        {
+                            program.Category = lastCategory;
+                            return;
+                        }
+                        if (program.Category == lastCategory) return;
+                        lastCategory = program.Category;
+                    }
+
                     await _programService.UpdateAsync(program);
+
+                    // Перебудовуємо список лише коли рядок справді має зникнути з поточного фільтра
+                    if (e.PropertyName == nameof(TrackedProgram.IsHidden)
+                        || (e.PropertyName == nameof(TrackedProgram.Category) && Filter is not ("Усі" or "Приховані")))
+                        _ = App.Current.Dispatcher.BeginInvoke(Apply);
                 };
             }
 
