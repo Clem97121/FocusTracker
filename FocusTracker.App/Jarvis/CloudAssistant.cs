@@ -187,13 +187,13 @@ namespace FocusTracker.App.Jarvis
             if (local.SharedSettingsDirty || cloud == null)
             {
                 // Порожні цілі чи правила не затирають хмарні: так їх уже раз втратили
-                var upload = AssistantCloudSettings.ToJson(local, TimeZoneInfo.Local);
-                if (cloud != null) upload = AssistantCloudSettings.KeepCloudTextIfBlank(upload, cloud.Value.Json);
+                var outgoing = AssistantCloudSettings.ToJson(local, TimeZoneInfo.Local);
+                if (cloud != null) outgoing = AssistantCloudSettings.KeepCloudTextIfBlank(outgoing, cloud.Value.Json);
 
-                var updatedAt = await store.UploadAssistantSettingsAsync(upload, token);
+                var updatedAt = await store.UploadAssistantSettingsAsync(outgoing, token);
                 _settings.Update(s =>
                 {
-                    AssistantCloudSettings.Apply(s, upload);
+                    AssistantCloudSettings.Apply(s, outgoing);
                     s.SharedSettingsDirty = false;
                     s.SharedSettingsSyncedAtUtc = updatedAt;
                 });
@@ -202,7 +202,7 @@ namespace FocusTracker.App.Jarvis
                 return;
             }
 
-            var (upload, cloudUpdatedAt) = cloud.Value;
+            var (json, cloudUpdatedAt) = cloud.Value;
             if (local.SharedSettingsSyncedAtUtc is { } synced && synced >= cloudUpdatedAt) return;
 
             _settings.Update(s =>
