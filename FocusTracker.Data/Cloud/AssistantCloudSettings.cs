@@ -50,6 +50,23 @@ namespace FocusTracker.Data.Cloud
             s.IdleThresholdMinutes = Int("idleMinutes") ?? s.IdleThresholdMinutes;
         }
 
+        // Перед відправкою: якщо локально цілі чи правила порожні, а в хмарі є — лишаємо хмарні
+        public static string KeepCloudTextIfBlank(string localJson, string cloudJson)
+        {
+            var local = System.Text.Json.Nodes.JsonNode.Parse(localJson)!.AsObject();
+            using var cloud = JsonDocument.Parse(cloudJson);
+            if (cloud.RootElement.ValueKind != JsonValueKind.Object) return localJson;
+            foreach (var name in new[] { "goals", "rules" })
+            {
+                var mine = local[name]?.GetValue<string>();
+                if (!string.IsNullOrWhiteSpace(mine)) continue;
+                if (cloud.RootElement.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String
+                    && !string.IsNullOrWhiteSpace(v.GetString()))
+                    local[name] = v.GetString();
+            }
+            return local.ToJsonString(Json);
+        }
+
         // Функція працює з IANA-зонами (Europe/Kyiv), а Windows дає свої (FLE Standard Time)
         public static string IanaId(TimeZoneInfo timeZone)
         {
