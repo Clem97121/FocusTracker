@@ -19,7 +19,7 @@ namespace FocusTracker.Core.Services
     {
         public const int Port = 47615;
 
-        private sealed record TabInfo(int TabId, string Url, string Title, DateTime At);
+        private sealed record TabInfo(int TabId, string Url, string Title, string? FavIconUrl, DateTime At);
 
         private sealed class Client
         {
@@ -40,6 +40,11 @@ namespace FocusTracker.Core.Services
 
         // Скільки браузерів з розширенням зараз підключено
         public int ConnectedCount => _clients.Count;
+
+        // Адреса значка сайту з останньої вкладки цього сайту (від розширення), якщо була
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> _favicons = new(StringComparer.OrdinalIgnoreCase);
+
+        public string? FaviconFor(string site) => _favicons.TryGetValue(site, out var url) ? url : null;
 
         public bool IsListening => _listener?.IsListening == true;
 
@@ -159,6 +164,7 @@ namespace FocusTracker.Core.Services
                     root.TryGetProperty("tabId", out var tabId) && tabId.TryGetInt32(out var t) ? t : -1,
                     root.TryGetProperty("url", out var url) ? url.GetString() ?? "" : "",
                     root.TryGetProperty("title", out var title) ? title.GetString() ?? "" : "",
+                    root.TryGetProperty("favIconUrl", out var icon) ? icon.GetString() : null,
                     DateTime.Now);
             }
             catch (JsonException)
@@ -188,7 +194,11 @@ namespace FocusTracker.Core.Services
 
             if (best == null || bestTab == null) return (false, null);
             var site = SiteDetector.FromUrl(bestTab.Url);
-            if (site != null) _lastMatch = (best, bestTab.TabId, site, DateTime.Now);
+            if (site != null)
+            {
+                _lastMatch = (best, bestTab.TabId, site, DateTime.Now);
+                if (!string.IsNullOrWhiteSpace(bestTab.FavIconUrl)) _favicons[site] = bestTab.FavIconUrl!;
+            }
             return (true, site);
         }
 

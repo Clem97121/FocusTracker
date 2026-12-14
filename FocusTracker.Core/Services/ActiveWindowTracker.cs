@@ -119,7 +119,27 @@ namespace FocusTracker.Core.Services
 
                 await _programService.UpdateDisplayNameIfNeededAsync(activeApp, displayName);
 
-                if (!string.IsNullOrWhiteSpace(exePath))
+                var isSite = browser != null && activeApp != browser;
+                if (isSite)
+                {
+                    // Значок сайту (favicon) завантажується у фоні, щоб не гальмувати трекер;
+                    // якщо не вийшло — значок браузера, як раніше
+                    var site = activeApp;
+                    var browserIcon = string.IsNullOrWhiteSpace(exePath) ? null : IconExtractor.GetIconBytes(exePath);
+                    var faviconUrl = Extension?.FaviconFor(site);
+                    _ = Task.Run(async () =>
+                    {
+                        try
+                        {
+                            var icon = await FaviconFetcher.GetAsync(site, faviconUrl) ?? browserIcon;
+                            if (icon != null) await _programService.UpdateIconIfNeededAsync(site, icon);
+                        }
+                        catch
+                        {
+                        }
+                    });
+                }
+                else if (!string.IsNullOrWhiteSpace(exePath))
                 {
                     var iconBytes = IconExtractor.GetIconBytes(exePath);
                     if (iconBytes != null)

@@ -526,8 +526,13 @@ namespace FocusTracker.App.ViewModels
             var rows = _period == StatsPeriod.Day && _selectedHour >= 0
                 ? data.Hours.Where(h => h.Hour == _selectedHour).Select(h => (h.App, h.Minutes))
                 : data.Daily.Select(d => (d.App, d.Minutes));
-            var perApp = rows.GroupBy(r => r.App)
-                .Select(g => (App: g.Key, Minutes: g.Sum(x => x.Minutes)))
+            // Однакова назва — один рядок (наприклад, застосунок Claude і сайт claude.ai); значок і категорія — від більшої частини
+            var perApp = rows.GroupBy(r => data.Programs[r.App].Title, StringComparer.OrdinalIgnoreCase)
+                .Select(g =>
+                {
+                    var main = g.GroupBy(x => x.App).OrderByDescending(x => x.Sum(y => y.Minutes)).First().Key;
+                    return (App: main, Minutes: g.Sum(x => x.Minutes));
+                })
                 .Where(a => a.Minutes >= 1)
                 .OrderByDescending(a => a.Minutes)
                 .Take(15)

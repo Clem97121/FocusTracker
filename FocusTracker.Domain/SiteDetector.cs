@@ -140,6 +140,19 @@ namespace FocusTracker.Domain
             ("supabase.com", "Supabase"),
         };
 
+        // Адреса сайту за його назвою — для значка сайту (favicon), коли розширення браузера його не передало
+        public static string? HostFor(string site)
+        {
+            foreach (var (host, name) in KnownHosts)
+                if (string.Equals(name, site, StringComparison.OrdinalIgnoreCase)) return host;
+            return site switch
+            {
+                "Google" => "www.google.com",
+                "Google Docs" or "Google Sheets" => "docs.google.com",
+                _ => LooksLikeDomain(site) ? site.ToLowerInvariant() : null
+            };
+        }
+
         // Другорівневі зони, як-от com.ua чи co.uk: сайт тоді — три останні частини адреси
         private static readonly HashSet<string> SecondLevelZones = new(StringComparer.OrdinalIgnoreCase)
         {
