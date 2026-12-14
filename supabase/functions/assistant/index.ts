@@ -32,6 +32,7 @@ import { describeReceipts, executeReceiptTool, receiptTools } from "./receipts.t
 import { bodyTools, describeBody, ensureBodySchema, executeBodyTool } from "./body.ts";
 import { type UserDay, userDay } from "./day.ts";
 import { indexMemory } from "./semantic.ts";
+import { describeScreens, describeScreensRecent, ensureScreensSchema } from "./screens.ts";
 import { describeLongTerm, ensureHistorySchema, executeHistoryTool, historyTools, refreshDays, summarizeNext, summaryDue } from "./history.ts";
 import { CONSOLIDATE_TASK, RECONCILE_TASK, describeMemory, ensureMemorySchema, executeMemoryTool, journalTool, memoryTools } from "./memory.ts";
 
@@ -185,6 +186,9 @@ async function tick(): Promise<string> {
     await refreshDays(sql, settings.timeZone, today);
     // Вектори для пошуку за змістом (semantic.ts); збій ембедінгів не повинен зупиняти Коуча
     await indexMemory(sql).catch((e) => console.error("ембедінги", e));
+    // Знімки екрана з ПК: модель описує їх текстом, картинки стираються (screens.ts)
+    await ensureScreensSchema(sql);
+    await describeScreens(sql, settings.model || "claude-opus-5-5", create).catch((e) => console.error("знімки екрана", e));
     const productive = local.hour >= settings.fromHour && local.hour < settings.toHour;
     const [state] = await sql`
       select plan_date::text as plan_date, review_date::text as review_date, last_check_at,
@@ -867,6 +871,10 @@ async function describeNow(s: Settings, active: Presence | null, day: UserDay): 
 
   out.push("", "## Останні 60 хвилин (пристрій: програма — заголовок вікна)");
   out.push(await describeRecent(tz, presence as unknown as Presence[]));
+
+  const screens = await describeScreensRecent(sql, tz,
+    new Map((presence as unknown as Presence[]).map((p) => [p.device_id, p.name])));
+  if (screens) out.push(screens);
 
   out.push("## Сьогодні на всіх пристроях");
   out.push(await describeToday(day, local.iso.slice(0, 16)));

@@ -282,12 +282,27 @@ namespace FocusTracker.App
             StartJarvis();
         }
 
+        // Знімок для Коуча: не знімаємо виключені програми й сайти (банки, паролі, приватні вкладки)
+        private async Task<(string App, string Title, byte[] Jpeg)?> CaptureScreenAsync()
+        {
+            var app = _windowTracker.CurrentApp;
+            var title = _windowTracker.CurrentTitle;
+            var excluded = Services.GetRequiredService<SettingsStore>().Current.ScreenshotExcluded;
+            if (ScreenshotPolicy.IsExcluded(app, title, excluded)) return null;
+
+            var jpeg = await Dispatcher.InvokeAsync(ScreenCapture.CaptureActiveMonitor);
+            // Поки знімали, могли перемкнутись у виключену програму
+            if (jpeg == null || ScreenshotPolicy.IsExcluded(_windowTracker.CurrentApp, _windowTracker.CurrentTitle, excluded)) return null;
+            return (app, title, jpeg);
+        }
+
         private void StartJarvis()
         {
             // Асистент живе в хмарі; тут лише показуємо його повідомлення в кутку
             var cloud = Services.GetRequiredService<CloudAssistant>();
             cloud.NoteAdded += note => Dispatcher.Invoke(() => JarvisPopup.Show(note));
             Services.GetRequiredService<FocusWatchdog>();
+            cloud.CaptureScreen = CaptureScreenAsync;
             cloud.Start(() => (_userActivity!.LastInputTime, _windowTracker.CurrentApp), _flushCts!.Token);
 
             // Сторож перезапустив застосунок, який закрили посеред фокус-режиму: повідомляємо Коуча
