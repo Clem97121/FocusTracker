@@ -102,10 +102,12 @@ public class TaskCompletionTests : IDisposable
     [Fact]
     public void Time_is_not_counted_twice_by_two_tasks()
     {
-        var today = DateTime.Today;
+        // Задачі створені щойно, а не о 9:00: інакше до 9:00 завершення «раніше» за створення й тест падав
+        var created = DateTime.Now.AddMinutes(-2);
+        var today = created.Date;
         SetDailyActive(today, 0);
-        var first = CreateTask(today.AddHours(9), initialActive: 0);
-        var second = CreateTask(today.AddHours(9).AddMinutes(1), initialActive: 0);
+        var first = CreateTask(created, initialActive: 0);
+        var second = CreateTask(created.AddMinutes(1), initialActive: 0);
 
         SetDailyActive(today, 20 * 60);
 
