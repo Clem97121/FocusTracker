@@ -36,10 +36,6 @@ public class AppSettings
     // Додаткові правила: коли нагадувати, що вважати відпочинком тощо
     public string JarvisRules { get; set; } = string.Empty;
 
-    // Продуктивні години (за місцевим часом); перевірки йдуть лише в цей проміжок
-    public int ProductiveFromHour { get; set; } = 12;
-    public int ProductiveToHour { get; set; } = 18;
-
     public int JarvisCheckMinutes { get; set; } = DefaultJarvisCheckMinutes;
 
     // Чи може Джарвіс сам вмикати фокус-режим, що закриває відволікаючі програми
@@ -68,8 +64,6 @@ public class AppSettings
     {
         var copy = Clone();
         copy.IdleThresholdMinutes = Math.Clamp(IdleThresholdMinutes, MinIdleThresholdMinutes, MaxIdleThresholdMinutes);
-        copy.ProductiveFromHour = Math.Clamp(ProductiveFromHour, 0, 23);
-        copy.ProductiveToHour = Math.Clamp(ProductiveToHour, 1, 24);
         copy.JarvisCheckMinutes = Math.Clamp(JarvisCheckMinutes, 5, 120);
         copy.ScreenshotMinutes = Math.Clamp(ScreenshotMinutes, 3, 120);
         copy.ScreenshotExcluded ??= string.Empty;

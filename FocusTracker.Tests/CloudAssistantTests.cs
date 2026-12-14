@@ -46,8 +46,6 @@ public class AssistantCloudSettingsTests
         {
             Goals = "1. Робота",
             JarvisRules = "без ігор",
-            ProductiveFromHour = 10,
-            ProductiveToHour = 19,
             JarvisCheckMinutes = 15,
             JarvisMayStartFocus = false,
             JarvisModel = "claude-sonnet-5-5",
@@ -58,8 +56,7 @@ public class AssistantCloudSettingsTests
         var root = doc.RootElement;
         Assert.Equal("1. Робота", root.GetProperty("goals").GetString());
         Assert.Equal("без ігор", root.GetProperty("rules").GetString());
-        Assert.Equal(10, root.GetProperty("fromHour").GetInt32());
-        Assert.Equal(19, root.GetProperty("toHour").GetInt32());
+        Assert.False(root.TryGetProperty("fromHour", out _));
         Assert.Equal(15, root.GetProperty("checkMinutes").GetInt32());
         Assert.False(root.GetProperty("mayStartFocus").GetBoolean());
         Assert.Equal("claude-sonnet-5-5", root.GetProperty("model").GetString());
@@ -73,7 +70,7 @@ public class AssistantCloudSettingsTests
     {
         var source = new AppSettings
         {
-            Goals = "Диплом", JarvisRules = "без ігор до 18", ProductiveFromHour = 9, ProductiveToHour = 21,
+            Goals = "Диплом", JarvisRules = "без ігор до 18",
             JarvisCheckMinutes = 30, JarvisMayStartFocus = false, JarvisModel = "gemini-3.5-flash-lite",
             JarvisEnabled = true, IdleThresholdMinutes = 7, DeviceName = "PC",
         };
@@ -83,8 +80,6 @@ public class AssistantCloudSettingsTests
 
         Assert.Equal("Диплом", target.Goals);
         Assert.Equal("без ігор до 18", target.JarvisRules);
-        Assert.Equal(9, target.ProductiveFromHour);
-        Assert.Equal(21, target.ProductiveToHour);
         Assert.Equal(30, target.JarvisCheckMinutes);
         Assert.False(target.JarvisMayStartFocus);
         Assert.Equal("gemini-3.5-flash-lite", target.JarvisModel);

@@ -14,8 +14,6 @@ namespace FocusTracker.Data.Cloud
         {
             goals = s.Goals,
             rules = s.JarvisRules,
-            fromHour = s.ProductiveFromHour,
-            toHour = s.ProductiveToHour,
             checkMinutes = s.JarvisCheckMinutes,
             mayStartFocus = s.JarvisMayStartFocus,
             model = s.JarvisModel,
@@ -41,8 +39,6 @@ namespace FocusTracker.Data.Cloud
 
             s.Goals = Str("goals") ?? s.Goals;
             s.JarvisRules = Str("rules") ?? s.JarvisRules;
-            s.ProductiveFromHour = Int("fromHour") ?? s.ProductiveFromHour;
-            s.ProductiveToHour = Int("toHour") ?? s.ProductiveToHour;
             s.JarvisCheckMinutes = Int("checkMinutes") ?? s.JarvisCheckMinutes;
             s.JarvisMayStartFocus = Bool("mayStartFocus") ?? s.JarvisMayStartFocus;
             s.JarvisModel = Str("model") is { Length: > 0 } model ? model : s.JarvisModel;

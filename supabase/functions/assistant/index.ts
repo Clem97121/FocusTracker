@@ -30,7 +30,7 @@ import { describeRestrictions, entityTools, executeEntityTool } from "./entities
 import { classifyDue, classifyNewPrograms, ensureProgramsSchema, executeProgramTool, programTools } from "./programs.ts";
 import { describeReceipts, executeReceiptTool, receiptTools } from "./receipts.ts";
 import { bodyTools, describeBody, ensureBodySchema, executeBodyTool } from "./body.ts";
-import { localAt, localParts, typicalBedtime, type UserDay, userDay } from "./day.ts";
+import { localAt, localParts, typicalBedtime, typicalWake, type UserDay, userDay } from "./day.ts";
 import { indexMemory } from "./semantic.ts";
 import { cleanupPlaces, describePlaces, executePlaceTool, placeTools } from "./places.ts";
 import { describeScreens, describeScreensRecent, ensureScreensSchema } from "./screens.ts";
@@ -45,7 +45,7 @@ const MAX_FOCUS_MINUTES = 180;
 const ACTIVE_WINDOW_MINUTES = 10;
 const MAX_TOOL_ROUNDS = 6;
 const MAX_IMAGES_IN_CHAT = 2;
-// Поза продуктивними годинами перевіряємо лише правила і рідше
+// Після вечірнього підсумку (пізно вночі) перевіряємо лише правила і рідше
 const OFF_HOURS_CHECK_MINUTES = 30;
 // Вечірній підсумок — за стільки хвилин до звичного часу сну (медіана за ~2 тижні, див. typicalBedtime)
 const REVIEW_BEFORE_BED_MINUTES = 45;
@@ -62,8 +62,6 @@ type Kind = "check" | "offhours" | "plan" | "review" | "chat" | "consolidate" | 
 interface Settings {
   goals: string;
   rules: string;
-  fromHour: number;
-  toHour: number;
   checkMinutes: number;
   mayStartFocus: boolean;
   model: string;
@@ -187,7 +185,6 @@ async function tick(): Promise<string> {
     await cleanupPlaces(sql).catch((e) => console.error("місця", e));
 
     const now = new Date();
-    const local = zoned(now, settings.timeZone);
     // День користувача — від пробудження (див. day.ts)
     const day = await userDay(sql, settings.timeZone, 14);
     const today = day.day;
@@ -198,7 +195,6 @@ async function tick(): Promise<string> {
     // Знімки екрана з ПК: модель описує їх текстом, картинки стираються (screens.ts)
     await ensureScreensSchema(sql);
     await describeScreens(sql, settings.model || "claude-opus-5-5", create).catch((e) => console.error("знімки екрана", e));
-    const productive = local.hour >= settings.fromHour && local.hour < settings.toHour;
     const [state] = await sql`
       select plan_date::text as plan_date, review_date::text as review_date, last_check_at,
              consolidated_date is null or consolidated_date <= ${today}::date - 7 as consolidate_due,
@@ -216,22 +212,26 @@ async function tick(): Promise<string> {
     }
 
     // План — одразу після пробудження (day.ts бачить кінець нічної перерви). Якщо сну не видно
-    // (день почався «за замовчуванням» о FALLBACK_HOUR) — як раніше: у продуктивні години за комп'ютером.
+    // (день почався «за замовчуванням» о FALLBACK_HOUR) — коли він уперше за пристроєм.
     const awake = day.source !== "fallback";
-    if (state.plan_date !== today && state.review_date !== today && (awake || (productive && active))) {
+    if (state.plan_date !== today && state.review_date !== today && (awake || active)) {
       await sql`update public.ft_assistant_state set plan_date = ${today}::date, last_check_at = now() where id = 1`;
       await run("plan", settings, active);
       return "plan";
     }
     const sinceCheck = state.last_check_at ? (now.getTime() - new Date(state.last_check_at).getTime()) / 60000 : Infinity;
-    // Грає, поки чекає на Claude чи деплой (або сам так сказав) — перевірку пропускаємо зовсім:
-    // ні нагадувань, ні ескалації, ні примусового фокусу (escalation.ts, measureWaiting)
-    const checkDue = active && rulesOrProductive(productive, settings) &&
-      sinceCheck >= (productive ? settings.checkMinutes : Math.max(settings.checkMinutes, OFF_HOURS_CHECK_MINUTES)) - 1;
+    // Фіксованих «продуктивних годин» немає: весь його день від пробудження до вечірнього підсумку —
+    // звичайні перевірки кожні checkMinutes; що доречно в яку годину, модель вирішує сама з його ритму
+    // (пробудження, звичний сон, історія — див. describeNow). Після підсумку — лише правила й рідше.
+    const daytime = state.review_date !== today;
     // Підсумок — перед звичним часом сну (він лягає після півночі, тож не фіксована година) або одразу,
     // коли він сам попрощався на ніч (інструмент good_night у чаті)
-    const reviewDue = state.review_date !== today &&
+    const reviewDue = daytime &&
       (state.review_requested === today || reviewTimeReached(day, now, settings.timeZone));
+    const checkDue = active && (daytime || !!settings.rules.trim()) &&
+      sinceCheck >= (daytime ? settings.checkMinutes : Math.max(settings.checkMinutes, OFF_HOURS_CHECK_MINUTES)) - 1;
+    // Грає, поки чекає на Claude чи деплой (або сам так сказав) — перевірку пропускаємо зовсім:
+    // ні нагадувань, ні ескалації, ні примусового фокусу (escalation.ts, measureWaiting)
     if (checkDue && !reviewDue) {
       const waiting = await measureWaiting(sql);
       if (waiting.waiting) {
@@ -240,26 +240,25 @@ async function tick(): Promise<string> {
         return "waiting";
       }
     }
-    if (productive && active && sinceCheck >= settings.checkMinutes - 1) {
-      await sql`update public.ft_assistant_state set last_check_at = now() where id = 1`;
-      await run("check", settings, active);
-      return "check";
-    }
     if (reviewDue) {
       await sql`update public.ft_assistant_state set review_date = ${today}::date where id = 1`;
       await run("review", settings, active);
       return "review";
     }
-    // Поза продуктивними годинами правила користувача теж діють (напр. «не грати, доки немає 3 годин
-    // продуктивного часу»), а грає він саме ввечері й уночі — раніше тоді не було жодної перевірки
-    if (!productive && active && settings.rules.trim() &&
-      sinceCheck >= Math.max(settings.checkMinutes, OFF_HOURS_CHECK_MINUTES) - 1) {
+    if (checkDue && daytime) {
+      await sql`update public.ft_assistant_state set last_check_at = now() where id = 1`;
+      await run("check", settings, active);
+      return "check";
+    }
+    // Після підсумку правила користувача теж діють (напр. «не грати, доки немає 3 годин
+    // продуктивного часу»), а грає він саме вночі
+    if (checkDue) {
       await sql`update public.ft_assistant_state set last_check_at = now() where id = 1`;
       await run("offhours", settings, active);
       return "offhours";
     }
     // Раз на тиждень, після вечірнього підсумку — переробка пам'яті
-    if (!productive && state.review_date === today && state.consolidate_due) {
+    if (state.review_date === today && state.consolidate_due) {
       await sql`update public.ft_assistant_state set consolidated_date = ${today}::date where id = 1`;
       await run("consolidate", settings, active);
       return "consolidate";
@@ -289,10 +288,6 @@ function reviewTimeReached(day: UserDay, now: Date, tz: string): boolean {
     localAt(day.start.slice(0, 10), startMinute + MIN_DAY_HOURS_FOR_REVIEW * 60),
   ].sort().at(-1)!;
   return localParts(now, tz).iso >= at;
-}
-
-function rulesOrProductive(productive: boolean, s: Settings): boolean {
-  return productive || !!s.rules.trim();
 }
 
 // ===================== chat =====================
@@ -356,9 +351,9 @@ function systemPrompt(name: string): string {
 - Фокус-режим — лише якщо його дозволено, а користувач ігнорує попередні нагадування або
   цього вимагає його правило. Не тягни: два проігноровані нагадування і далі гра — це вже фокус-режим.
 - Правила користувача — це вимоги, а не побажання. Якщо правило забороняє те, що він робить зараз
-  (напр. «не грати, доки немає ~3 годин продуктивного часу», а він у грі й продуктивних годин менше),
+  (напр. «не грати, доки немає ~3 годин продуктивного часу», а він у грі й продуктивного часу менше),
   і фокус-режим дозволено — не нагадуй і не проси, а одразу викликай start_focus для цих програм
-  (до кінця продуктивних годин або доки правило не буде виконано) і коротко поясни, яке правило спрацювало.
+  (30–90 хв або доки правило не буде виконано) і коротко поясни, яке правило спрацювало.
   Лише текстом «давай пограєш пізніше» правило не виконано.
 - Як він працює: більшу частину коду пише Claude (агент у програмі Claude, на claude.ai чи в терміналі). Він ставить
   задачу, і Claude працює сам 5–40 хвилин, потім ще чекання на CI, деплой, реліз. У ці паузи він грає чи дивиться відео —
@@ -432,7 +427,10 @@ ${s.pending ? `
 Якщо він посилається на нове правило — поясни, що воно почне діяти завтра.` : ""}
 
 ## Розклад
-Продуктивні години: ${pad(s.fromHour)}:00–${pad(s.toHour)}:00 (${s.timeZone}). Поза ними — особистий час.
+Фіксованого розкладу немає: його ритм (коли прокидається, коли працює, коли грає й відпочиває, коли лягає)
+визначай сам з даних — «Ритм» нижче, щоденник, «Довгострокова картина», останні дні. Якщо він сказав про
+свій розклад у чаті — збережи це через remember і враховуй. Відпочинок у його звичний час відпочинку —
+нормально, але правила користувача діють завжди.
 Фокус-режим вмикати ${s.mayStartFocus ? "дозволено" : "НЕ дозволено, лише пропонувати"}.
 
 ${memory}`;
@@ -452,7 +450,7 @@ const TASKS: Record<Exclude<Kind, "chat">, string> = {
     "Наприкінці — одна конкретна порада на завтра. Потім запиши цей день у щоденник через write_journal (детальніше, з урахуванням " +
     "сьогоднішнього чату; це той самий підсумок, окремого щоденникового повідомлення не треба) і, якщо дізнався щось довгострокове, збережи через remember.",
   check: "Оціни, що відбувається, і виріши, чи потрібно втрутитися зараз. Якщо ні — не викликай жодного інструмента.",
-  offhours: "Зараз особистий час поза продуктивними годинами. Відпочинок — нормально, тож не нагадуй про цілі й план. " +
+  offhours: "День уже підсумовано, зараз пізній вечір чи ніч — його особистий час. Відпочинок — нормально, тож не нагадуй про цілі й план. " +
     "Перевір лише одне: чи не порушує він зараз своє правило (див. «Правила користувача» і скільки продуктивного часу вже є сьогодні). " +
     "Якщо порушує і фокус-режим дозволено — одразу start_focus для відволікаючих програм і коротко назви правило. " +
     "Якщо не порушує — не викликай жодного інструмента.",
@@ -897,8 +895,6 @@ async function loadSettings(): Promise<Settings | null> {
   return {
     goals: d.goals ?? "",
     rules: d.rules ?? "",
-    fromHour: Number(d.fromHour ?? 12),
-    toHour: Number(d.toHour ?? 18),
     checkMinutes: Number(d.checkMinutes ?? 20),
     mayStartFocus: d.mayStartFocus ?? false,
     model: d.model || "claude-opus-5-5",
@@ -933,6 +929,11 @@ async function describeNow(s: Settings, active: Presence | null, day: UserDay): 
       : day.source === "estimated" ? "(пробудження за неактивністю пристроїв)."
       : day.day === local.date ? "(сну не видно — вважаємо, що новий день почався з цієї години)."
       : "(він ще не лягав або ще спить — триває вчорашній день)."));
+  const wake = typicalWake(day);
+  const bed = typicalBedtime(day);
+  const hhmm = (m: number) => `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+  out.push(`Ритм (медіана за ~2 тижні): прокидається ${wake === null ? "невідомо" : "о " + hhmm(wake)}, ` +
+    `лягає ${bed === null ? "невідомо" : "о " + hhmm(bed)}.`);
 
   const presence = await sql`
     select device_id::text as device_id, name, last_input_at, foreground_app from public.ft_presence order by name`;

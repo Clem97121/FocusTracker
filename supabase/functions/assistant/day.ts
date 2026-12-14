@@ -125,6 +125,19 @@ export function typicalBedtime(day: UserDay, minSamples = 3): number | null {
   return minutes.length % 2 ? minutes[mid] : Math.round((minutes[mid - 1] + minutes[mid]) / 2);
 }
 
+// Звичний час пробудження: медіана хвилин від 00:00 за днями, де пробудження видно (не fallback). null — замало даних.
+export function typicalWake(day: UserDay, minSamples = 3): number | null {
+  const minutes: number[] = [];
+  for (const [date, start] of day.starts) {
+    if (!day.beds.has(date) || start.slice(0, 10) !== date) continue;
+    minutes.push(Number(start.slice(11, 13)) * 60 + Number(start.slice(14, 16)));
+  }
+  if (minutes.length < minSamples) return null;
+  minutes.sort((a, b) => a - b);
+  const mid = Math.floor(minutes.length / 2);
+  return minutes.length % 2 ? minutes[mid] : Math.round((minutes[mid - 1] + minutes[mid]) / 2);
+}
+
 // Локальний момент «YYYY-MM-DDTHH:MM» за хвилинами від 00:00 дати (можуть бути ≥ 1440 і < 0)
 export function localAt(date: string, minute: number): string {
   const shift = Math.floor(minute / 1440);
