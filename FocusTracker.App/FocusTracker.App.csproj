@@ -24,6 +24,13 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Розширення для Chrome/Edge: копіюється в %LOCALAPPDATA%\FocusTracker\BrowserExtension -->
+    <Content Include="..\BrowserExtension\**\*" LinkBase="BrowserExtension">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\FocusTracker.Core\FocusTracker.Core.csproj" />
     <ProjectReference Include="..\FocusTracker.Data\FocusTracker.Data.csproj" />
     <ProjectReference Include="..\FocusTracker.Domain\FocusTracker.Domain.csproj" />

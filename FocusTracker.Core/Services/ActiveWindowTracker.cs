@@ -38,6 +38,9 @@ namespace FocusTracker.Core.Services
         // Браузер у фокусі (процес), якщо це браузер; CurrentApp тоді може бути сайтом
         public string? CurrentBrowser { get; private set; }
 
+        // Розширення браузера (необов'язково): дає точний сайт активної вкладки
+        public BrowserBridge? Extension { get; set; }
+
         // Помилки з фонового таймера (інакше вони губляться або валять процес)
         public event Action<Exception>? Error;
 
@@ -94,8 +97,13 @@ namespace FocusTracker.Core.Services
             CurrentTitle = GetActiveWindowTitle();
             // Відомий сайт у браузері рахується окремо від браузера
             var browser = SiteDetector.IsBrowser(activeApp) ? activeApp : null;
-            if (browser != null && SiteDetector.Detect(CurrentTitle) is { } site)
-                activeApp = site;
+            if (browser != null)
+            {
+                // Точна адреса від розширення браузера, якщо воно є; інакше — здогадка за заголовком
+                var (matched, site) = Extension?.Lookup(CurrentTitle) ?? (false, null);
+                if (!matched) site = SiteDetector.Detect(CurrentTitle);
+                if (site != null) activeApp = site;
+            }
             CurrentBrowser = browser;
             DateTime now = DateTime.Now;
             TimeSpan delta = now - _lastCheckTime;

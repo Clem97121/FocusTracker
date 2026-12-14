@@ -130,6 +130,31 @@
 
             <Border Style="{StaticResource CardStyle}" Margin="0 0 0 16">
                 <StackPanel>
+                <TextBlock Text="Розширення для браузера"
+                           FontSize="16"
+                           FontWeight="SemiBold"
+                           Foreground="White"
+                           Margin="0 0 0 8"/>
+
+                <TextBlock Foreground="{StaticResource MutedTextBrush}" FontSize="13" TextWrapping="Wrap" Margin="0 0 0 15"
+                           Text="Без розширення сайт вгадується за заголовком вкладки (лише відомі сайти). З розширенням час рахується за точною адресою для будь-якого сайту, а заблокований сайт закривається саме в його вкладці. Адреса передається лише цій програмі на цьому комп'ютері. Встановлення в Chrome чи Edge: відкрийте chrome://extensions (в Edge edge://extensions), увімкніть «Режим розробника», натисніть «Завантажити розпаковане» і виберіть папку, яку відкриє кнопка нижче."/>
+
+                <StackPanel Orientation="Horizontal">
+                    <Button Content="Відкрити папку розширення"
+                            Width="220" Height="30"
+                            Click="OpenExtensionFolder_Click"
+                            Style="{StaticResource AccentButtonStyle}"/>
+                    <TextBlock x:Name="ExtensionStatusText"
+                               Foreground="{StaticResource MutedTextBrush}"
+                               VerticalAlignment="Center"
+                               TextWrapping="Wrap"
+                               Margin="15 0 0 0"/>
+                </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource CardStyle}" Margin="0 0 0 16">
+                <StackPanel>
                 <TextBlock x:Name="AssistantHeader"
                            FontSize="16"
                            FontWeight="SemiBold"

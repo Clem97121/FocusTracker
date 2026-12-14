@@ -95,6 +95,18 @@ order, productive hours and optional rules. The Anthropic API key lives only in 
 Requests to Opus and Sonnet models use server-side refusal fallbacks (`fallbacks: "default"`).
 The assistant's display name lives in one place, `FocusTracker.Domain/AssistantInfo.cs`.
 
+## Browser extension
+
+Without the extension, sites are guessed from the browser window title (about 60 known sites).
+With the extension (`BrowserExtension/`, Chrome/Edge and other Chromium browsers) the app gets the exact URL
+of the active tab over `ws://localhost:47615/ws` and counts time per site for any domain; a blocked site is
+closed in its own tab (the last tab in a window is replaced with a new tab). Only extension origins may connect.
+
+Install: Settings → «Розширення для браузера» → «Відкрити папку розширення» (a copy kept in
+`%LOCALAPPDATA%\FocusTracker\BrowserExtension`), then `chrome://extensions` (`edge://extensions`) →
+Developer mode → Load unpacked → pick that folder. After an app update that changes the extension,
+press reload on the extension card.
+
 ## Data
 
 Everything is stored in `%LOCALAPPDATA%\FocusTracker`:

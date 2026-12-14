@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using FocusTracker.Domain.Models;
@@ -62,6 +62,8 @@ namespace FocusTracker.Domain
         {
             if (string.IsNullOrWhiteSpace(identifier)) return false;
             if (ServiceProcesses.Contains(identifier)) return true;
+            // Сайт з розширення браузера (example.com) — не службовий процес
+            if (SiteDetector.LooksLikeDomain(identifier)) return false;
             var lower = identifier.ToLowerInvariant();
             // «Steam» та ігри не чіпаємо, навіть якщо в назві є «helper»: steamwebhelper — вікно самого Steam
             if (UnproductiveApps.Contains(identifier) || ProductiveApps.Contains(identifier)) return false;

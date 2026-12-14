@@ -269,6 +269,13 @@ namespace FocusTracker.App
             );
             _windowTracker.Error += ex => AppLog.Error("Помилка трекера вікон", ex);
 
+            // Розширення браузера повідомляє точну адресу активної вкладки
+            var browserBridge = Services.GetRequiredService<BrowserBridge>();
+            browserBridge.Error += ex => AppLog.Error("Помилка зв'язку з розширенням браузера", ex);
+            browserBridge.Start();
+            _windowTracker.Extension = browserBridge;
+            BrowserExtensionFiles.Install();
+
             _windowTracker.Start();
             StartUsageFlushLoop();
             SetupTrayIcon();
@@ -424,6 +431,7 @@ namespace FocusTracker.App
             services.AddSingleton<RecentActivityLog>();
             services.AddSingleton<FocusMode>();
             services.AddSingleton<FocusWatchdog>();
+            services.AddSingleton<BrowserBridge>();
             services.AddSingleton<CloudAssistant>();
             services.AddSingleton<CloudSyncRunner>();
             services.AddSingleton<IRestrictionEvaluator, RestrictionEvaluator>();
@@ -500,6 +508,7 @@ namespace FocusTracker.App
                 // Звичайне завершення (оновлення, вихід, вимкнення Windows) — сторож не має перезапускати
                 Services?.GetService<FocusWatchdog>()?.Stop();
                 _windowTracker?.Stop();
+                Services?.GetService<BrowserBridge>()?.Dispose();
                 _flushCts?.Cancel();
                 _userActivity?.Stop();
                 _notificationTimer?.Dispose();
