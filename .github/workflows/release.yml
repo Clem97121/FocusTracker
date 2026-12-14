@@ -1,20 +1,52 @@
 name: release
 
-# Реліз за тегом vX.Y.Z: збірка, пакування Velopack і публікація в GitHub Releases.
+# Реліз: збірка, пакування Velopack і публікація в GitHub Releases.
 # Встановлені копії знаходять нову версію там і оновлюються самі.
+# Запускається двома способами:
+#  - тегом vX.Y.Z (вручну: git tag v1.0.25 && git push origin v1.0.25);
+#  - зміною файлу RELEASE у main (там лише номер версії, напр. 1.0.25) — так реліз
+#    може зробити й Claude звичайним PR, бо пушити теги з хмари йому не дозволено.
 on:
   push:
     tags: ['v*']
+    branches: [main]
+    paths: ['RELEASE']
 
 permissions:
   contents: write
 
 jobs:
+  # Визначає тег релізу; якщо такий реліз уже є — нічого не робимо
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: tag
+        run: |
+          if [ "${{ github.ref_type }}" = "tag" ]; then
+            tag="${{ github.ref_name }}"
+          else
+            tag="v$(tr -d ' \r\n' < RELEASE)"
+          fi
+          if ! echo "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "Невірна версія: $tag"; exit 1
+          fi
+          if gh release view "$tag" --repo "${{ github.repository }}" > /dev/null 2>&1; then
+            echo "Реліз $tag уже є — пропускаю"; exit 0
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
   release:
+    needs: prepare
+    if: needs.prepare.outputs.tag != ''
     runs-on: windows-latest
     env:
       REPO_URL: https://github.com/${{ github.repository }}
-      TAG: ${{ github.ref_name }}
+      TAG: ${{ needs.prepare.outputs.tag }}
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - uses: actions/checkout@v4
@@ -64,9 +96,11 @@ jobs:
   # APK для телефону — у той самий реліз; застосунок на телефоні знаходить його й оновлюється.
   # Збирається паралельно з ПК; .NET з Android-інструментами береться з кешу (див. android.yml).
   android:
+    needs: prepare
+    if: needs.prepare.outputs.tag != ''
     runs-on: ubuntu-latest
     env:
-      TAG: ${{ github.ref_name }}
+      TAG: ${{ needs.prepare.outputs.tag }}
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
       ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
