@@ -9,7 +9,7 @@ public class ChatPage : ContentPage
     public record ChatItem(string Header, string Text, bool FromUser)
     {
         public LayoutOptions Alignment => FromUser ? LayoutOptions.End : LayoutOptions.Start;
-        public Color Background => FromUser ? Color.FromArgb("#4A3F8C") : Color.FromArgb("#2B2B33");
+        public Color Background => FromUser ? Color.FromArgb("#2A3A55") : Color.FromArgb("#26252B");
     }
 
     private readonly CoachClient _client = new();
@@ -33,7 +33,7 @@ public class ChatPage : ContentPage
             ItemsSource = _items,
             ItemTemplate = new DataTemplate(() =>
             {
-                var header = new Label { FontSize = 11, TextColor = Colors.Gray };
+                var header = new Label { FontSize = 11, TextColor = Color.FromArgb("#A3A0AA") };
                 header.SetBinding(Label.TextProperty, nameof(ChatItem.Header));
                 var text = new Label { FontSize = 15, TextColor = Colors.White };
                 text.SetBinding(Label.TextProperty, nameof(ChatItem.Text));

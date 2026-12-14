@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using FocusTracker.Mobile.Platforms.Android;
 using FocusTracker.Mobile.Services;
 
@@ -8,21 +8,34 @@ namespace FocusTracker.Mobile.Pages;
 public class MainPage : ContentPage
 {
     private readonly PhoneAccount _account = new();
-    private readonly Label _status = new() { TextColor = Colors.Gray };
+    // Ті самі кольори, що й у ПК-застосунку
+    private static readonly Color Muted = Color.FromArgb("#A3A0AA");
+    private static readonly Color Card = Color.FromArgb("#26252B");
+    private static readonly Color Productive = Color.FromArgb("#4CD964");
+    private static readonly Color Neutral = Color.FromArgb("#FFD54F");
+    private static readonly Color Unproductive = Color.FromArgb("#FF6B6B");
+
+    private readonly Label _status = new() { TextColor = Muted, FontSize = 13 };
     private readonly Button _permission = new() { Text = "Дати доступ до історії використання" };
     private readonly Button _sync = new() { Text = "Синхронізувати зараз" };
     private readonly Button _blocker = new() { Text = "Дозволити згортати програми у фокус-режимі" };
-    private readonly Label _focus = new() { TextColor = Color.FromArgb("#E0A040") };
+    private readonly Label _focus = new() { TextColor = Color.FromArgb("#6EA8FE"), FontAttributes = FontAttributes.Bold };
     private readonly Entry _deviceName = new() { Placeholder = "Назва пристрою" };
-    private readonly Label _total = new() { FontSize = 18, FontAttributes = FontAttributes.Bold };
+    private readonly Label _total = new() { FontSize = 28, FontAttributes = FontAttributes.Bold };
+    private readonly Label _devices = new() { TextColor = Muted, FontSize = 13 };
+    private readonly Grid _balance = new() { HeightRequest = 10, ColumnSpacing = 2 };
+    private readonly Label _balanceText = new() { TextColor = Muted, FontSize = 13 };
     private readonly VerticalStackLayout _apps = new() { Spacing = 6 };
     private readonly RefreshView _refresh = new();
-    private readonly Button _update = new() { IsVisible = false, BackgroundColor = Color.FromArgb("#3E8E5A"), TextColor = Colors.White };
+    private readonly Button _update = new() { IsVisible = false };
+    private readonly Border _focusCard;
     private AppUpdate? _available;
 
     public MainPage()
     {
         Title = "FocusTracker";
+        _focusCard = CardOf(_focus);
+        _focusCard.IsVisible = false;
         _deviceName.Text = _account.DeviceName;
         _deviceName.Unfocused += (_, _) => _account.DeviceName = _deviceName.Text;
 
@@ -53,14 +66,20 @@ public class MainPage : ContentPage
         {
             Content = new VerticalStackLayout
             {
-                Padding = 20,
+                Padding = 16,
                 Spacing = 12,
                 Children =
                 {
-                    _update, _status, _focus, _permission, _blocker, _sync,
-                    new Label { Text = "Назва цього телефону", TextColor = Colors.Gray }, _deviceName,
-                    new Label { Text = "Сьогодні на всіх пристроях", FontSize = 20, FontAttributes = FontAttributes.Bold, Margin = new Thickness(0, 12, 0, 0) },
-                    _total, _apps,
+                    _update,
+                    _focusCard,
+                    CardOf(
+                        new Label { Text = "Сьогодні на всіх пристроях", TextColor = Muted, FontSize = 13 },
+                        _total, _devices, _balance, _balanceText),
+                    CardOf(new Label { Text = "Найбільше часу", FontSize = 15, FontAttributes = FontAttributes.Bold }, _apps),
+                    CardOf(
+                        new Label { Text = "Телефон", FontSize = 15, FontAttributes = FontAttributes.Bold },
+                        _status, _permission, _blocker, _sync,
+                        new Label { Text = "Назва цього телефону", TextColor = Muted, FontSize = 13 }, _deviceName),
                 }
             }
         };
@@ -157,7 +176,7 @@ public class MainPage : ContentPage
         _focus.Text = FocusState.IsActive
             ? $"Фокус-режим до {FocusState.UntilUtc!.Value.ToLocalTime():HH:mm}: {string.Join(", ", FocusState.Apps)}"
             : "";
-        _focus.IsVisible = FocusState.IsActive;
+        _focusCard.IsVisible = FocusState.IsActive;
         _status.Text = hasPermission
             ? $"Синхронізовано о {PhoneSync.LastSyncAt:HH:mm}. Далі — автоматично кожні 15 хвилин."
             : "Щоб рахувати час на телефоні, дайте FocusTracker доступ до історії використання.";
@@ -184,11 +203,14 @@ public class MainPage : ContentPage
         var total = TimeSpan.FromSeconds(usage.Sum(u => u.Seconds));
         var byDevice = usage.GroupBy(u => u.Device)
             .Select(g => $"{names.GetValueOrDefault(g.Key, "?")}: {Format(TimeSpan.FromSeconds(g.Sum(u => u.Seconds)))}");
-        _total.Text = $"Разом {Format(total)}\n{string.Join(" · ", byDevice)}";
+        _total.Text = Format(total);
+        _devices.Text = string.Join(" · ", byDevice);
 
         var top = usage.GroupBy(u => u.App).Select(g => (App: g.Key, Seconds: g.Sum(u => u.Seconds)))
             .OrderByDescending(a => a.Seconds).Take(25).ToList();
         var icons = await LoadIconsAsync(api, token, top.Select(a => a.App));
+        var categories = await LoadCategoriesAsync(api, token, usage.Select(u => u.App).Distinct());
+        ShowBalance(usage.GroupBy(u => u.App).Select(g => (g.Key, g.Sum(u => u.Seconds))), categories);
 
         _apps.Children.Clear();
         foreach (var app in top)
@@ -196,18 +218,90 @@ public class MainPage : ContentPage
             _apps.Children.Add(new Grid
             {
                 ColumnSpacing = 10,
-                ColumnDefinitions = { new ColumnDefinition(28), new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) },
+                ColumnDefinitions = { new ColumnDefinition(10), new ColumnDefinition(28), new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) },
                 Children =
                 {
+                    new BoxView
+                    {
+                        WidthRequest = 8, HeightRequest = 8, CornerRadius = 4, VerticalOptions = LayoutOptions.Center,
+                        Color = CategoryColor(categories.GetValueOrDefault(app.App)),
+                    },
                     new Image
                     {
                         HeightRequest = 24, WidthRequest = 24,
                         Source = icons.TryGetValue(app.App, out var icon) ? ImageSource.FromStream(() => new MemoryStream(icon)) : null,
-                    },
-                    new Label { Text = app.App, LineBreakMode = LineBreakMode.TailTruncation, VerticalOptions = LayoutOptions.Center }.Column(1),
-                    new Label { Text = Format(TimeSpan.FromSeconds(app.Seconds)), TextColor = Colors.Gray, VerticalOptions = LayoutOptions.Center }.Column(2),
+                    }.Column(1),
+                    new Label { Text = app.App, LineBreakMode = LineBreakMode.TailTruncation, VerticalOptions = LayoutOptions.Center }.Column(2),
+                    new Label { Text = Format(TimeSpan.FromSeconds(app.Seconds)), TextColor = Muted, VerticalOptions = LayoutOptions.Center }.Column(3),
                 }
             });
+        }
+    }
+
+    private static Border CardOf(params View[] children)
+    {
+        var stack = new VerticalStackLayout { Spacing = 8 };
+        foreach (var child in children) stack.Children.Add(child);
+        return new Border
+        {
+            BackgroundColor = Card,
+            StrokeThickness = 0,
+            StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 12 },
+            Padding = 16,
+            Content = stack,
+        };
+    }
+
+    private static Color CategoryColor(string? category) => category switch
+    {
+        "Продуктивні" => Productive,
+        "Суміжні" => Neutral,
+        "Непродуктивні" => Unproductive,
+        _ => Muted,
+    };
+
+    // Смужка «продуктивно / суміжне / непродуктивно» як на головній ПК
+    private void ShowBalance(IEnumerable<(string App, double Seconds)> apps, Dictionary<string, string> categories)
+    {
+        double p = 0, n = 0, u = 0;
+        foreach (var (app, seconds) in apps)
+        {
+            switch (categories.GetValueOrDefault(app))
+            {
+                case "Продуктивні": p += seconds; break;
+                case "Суміжні": n += seconds; break;
+                case "Непродуктивні": u += seconds; break;
+            }
+        }
+
+        _balance.Children.Clear();
+        _balance.ColumnDefinitions.Clear();
+        var any = p + n + u > 0;
+        var parts = new[] { (p, Productive), (n, Neutral), (u, Unproductive) };
+        for (var i = 0; i < parts.Length; i++)
+        {
+            _balance.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(any ? parts[i].Item1 : 1, GridUnitType.Star)));
+            _balance.Add(new BoxView { Color = parts[i].Item2, CornerRadius = 5, Opacity = any ? 1 : 0.25 }, i, 0);
+        }
+        _balanceText.Text = $"Продуктивно {Format(TimeSpan.FromSeconds(p))} · суміжне {Format(TimeSpan.FromSeconds(n))} · непродуктивно {Format(TimeSpan.FromSeconds(u))}";
+    }
+
+    // Категорії зі спільної ft_programs (ті самі, що на ПК); без доступу — без кольорів
+    private static async Task<Dictionary<string, string>> LoadCategoriesAsync(SupabaseApi api, string token, IEnumerable<string> apps)
+    {
+        try
+        {
+            var names = apps.Select(a => "\"" + a.Replace("\"", "\\\"") + "\"").ToList();
+            if (names.Count == 0) return new();
+            var filter = Uri.EscapeDataString($"({string.Join(",", names)})");
+            using var rows = await api.SelectAsync("ft_programs", $"select=identifier,category&identifier=in.{filter}", token);
+            return rows.RootElement.EnumerateArray().ToDictionary(
+                r => r.GetProperty("identifier").GetString()!,
+                r => r.GetProperty("category").GetString() ?? "");
+        }
+        catch
+        {
+            return new();
         }
     }
 
