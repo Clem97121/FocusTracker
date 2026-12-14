@@ -21,6 +21,7 @@ import { localParts, userDay } from "./day.ts";
 type Sql = ReturnType<typeof postgres>;
 type Create = (p: MessageCreateParamsNonStreaming) => Promise<BetaMessage>;
 
+const SLEEP_ESTIMATE_SINCE = "2026-12-14T15:30:00Z";
 const PRODUCTIVE = "Продуктивні";
 const UNPRODUCTIVE = "Непродуктивні";
 const NEUTRAL = "Суміжні";
@@ -92,6 +93,10 @@ export async function refreshDays(sql: Sql, tz: string, today: string) {
     from public.ft_assistant_state where id = 1`;
   if (!state?.due) return;
   await sql`update public.ft_assistant_state set history_refreshed_at = now() where id = 1`;
+
+  // Оцінку сну змінено (склеювання нічних пробуджень): дні, пораховані раніше, перераховуються заново
+  await sql`delete from public.ft_coach_days
+    where date >= ${addDays(today, -60)}::date and sleep_logged = false and updated_at < ${SLEEP_ESTIMATE_SINCE}::timestamptz`;
 
   const [first] = await sql`select min(date)::text as date from public.ft_hourly_usage`;
   const start = first?.date ? maxDate(first.date, addDays(today, -MAX_HISTORY_DAYS)) : addDays(today, -2);
@@ -248,7 +253,7 @@ async function computeDays(sql: Sql, tz: string, dates: string[]) {
     const logged = loggedByDay.get(date);
     const phone = phoneSleep.get(date);
     const estimated = logged === undefined && !phone ? estimateSleep(merged, date, FAR_FUTURE) : null;
-    const sleep = logged ?? (phone ? phone.asleep ?? phone.minutes : null) ?? (estimated ? estimated.end - estimated.start : null);
+    const sleep = logged ?? (phone ? phone.asleep ?? phone.minutes : null) ?? (estimated ? estimated.minutes : null);
     const steps = stepsByDay.get(date) ?? null;
     const meal = mealsByDay.get(date);
     const top = apps.slice(0, TOP_APPS_PER_DAY)

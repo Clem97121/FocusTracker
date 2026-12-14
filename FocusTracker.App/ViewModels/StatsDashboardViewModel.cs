@@ -21,9 +21,11 @@ namespace FocusTracker.App.ViewModels
     public enum StatsPeriod { Day, Week, Month }
 
     public record StatTile(string Title, string Value, string Sub, Brush SubBrush);
-    public record TimelineCell(Brush Fill, double Opacity, string Tip);
+    public record TipLine(string Title, string Value, Brush Dot);
+    public record TimelineCell(Brush Fill, double Opacity, string Header, IReadOnlyList<TipLine> Lines, int Hour, bool Selected);
     public record TimelineLane(string Name, IReadOnlyList<TimelineCell> Cells);
-    public record StackBar(string Label, string Top, double ProdHeight, double NeuHeight, double UnprodHeight, string Tip, bool Highlight);
+    public record StackBar(string Label, string Top, double ProdHeight, double NeuHeight, double UnprodHeight,
+        string Header, IReadOnlyList<TipLine> Lines, int Hour, bool Highlight, bool Selected);
     public record BarRow(string Title, ImageSource? Icon, string Value, GridLength Fill, GridLength Rest, Brush Brush);
     public record ChangeRow(string Title, ImageSource? Icon, string Delta, Brush Brush);
 
@@ -166,7 +168,6 @@ namespace FocusTracker.App.ViewModels
         public ObservableCollection<TimelineLane> Lanes { get; } = new();
         public ObservableCollection<StackBar> Bars { get; } = new();
         public ObservableCollection<BarRow> Apps { get; } = new();
-        public ObservableCollection<BarRow> Sites { get; } = new();
         public ObservableCollection<BarRow> DeviceRows { get; } = new();
         public ObservableCollection<ChangeRow> Changes { get; } = new();
 
@@ -176,7 +177,6 @@ namespace FocusTracker.App.ViewModels
         private string _balanceText = string.Empty;
         public string BalanceText { get => _balanceText; private set { _balanceText = value; OnPropertyChanged(); } }
 
-        public bool HasSites => Sites.Count > 0;
         public bool HasDeviceRows => DeviceRows.Count > 1;
         public bool HasChanges => Changes.Count > 0;
         public bool ShowLanes => IsDay && Lanes.Count > 0;
@@ -195,11 +195,15 @@ namespace FocusTracker.App.ViewModels
             {
                 var data = await Task.Run(() => LoadAsync(from, to));
                 if (version != _loadVersion) return;
+                _selectedHour = -1;
+                _last = data;
+                _lastBody = null;
                 Apply(data);
 
                 // Сон і кроки з хмари — окремо, щоб сторінка не чекала мережу
                 var body = await Task.Run(() => LoadBodyAsync(from, to));
                 if (version != _loadVersion || body == null) return;
+                _lastBody = body;
                 ApplyBody(data, body);
             }
             catch (Exception ex)
@@ -233,6 +237,7 @@ namespace FocusTracker.App.ViewModels
         {
             public DateTime From, To;
             public Dictionary<string, ProgramInfo> Programs = new();
+            public HashSet<string> Excluded = new();
             public List<HourRow> Hours = new();               // лише для дня
             public List<(DateTime Date, string App, double Minutes)> Daily = new();
             public List<(DateTime Date, string App, double Minutes)> PrevDaily = new();
@@ -247,11 +252,16 @@ namespace FocusTracker.App.ViewModels
             await using (var db = await _dbFactory.CreateDbContextAsync())
             {
                 var programs = await db.TrackedPrograms.AsNoTracking()
-                    .Where(p => p.IsTracked && !p.IsHidden)
-                    .Select(p => new { p.Identifier, p.Name, p.DisplayName, p.Category, p.IconBytes })
+                    .Select(p => new { p.Identifier, p.Name, p.DisplayName, p.Category, p.IconBytes, p.IsTracked, p.IsHidden })
                     .ToListAsync();
                 foreach (var p in programs)
                 {
+                    // Приховані й невідстежувані (службові процеси) у статистику не потрапляють
+                    if (!p.IsTracked || p.IsHidden)
+                    {
+                        result.Excluded.Add(p.Identifier);
+                        continue;
+                    }
                     result.Programs[p.Identifier] = new ProgramInfo
                     {
                         Title = string.IsNullOrWhiteSpace(p.DisplayName) ? p.Name : p.DisplayName!,
@@ -322,6 +332,16 @@ namespace FocusTracker.App.ViewModels
                 }
             }
 
+            // Програми без локального запису (бачили лише на іншому пристрої) — показуємо під своєю назвою, без категорії
+            result.Hours.RemoveAll(h => result.Excluded.Contains(h.App));
+            result.Daily.RemoveAll(d => result.Excluded.Contains(d.App));
+            result.PrevDaily.RemoveAll(d => result.Excluded.Contains(d.App));
+            foreach (var app in result.Hours.Select(h => h.App).Concat(result.Daily.Select(d => d.App)).Concat(result.PrevDaily.Select(d => d.App)))
+            {
+                if (!result.Programs.ContainsKey(app))
+                    result.Programs[app] = new ProgramInfo { Title = app, Category = string.Empty };
+            }
+
             return result;
         }
 
@@ -362,7 +382,7 @@ namespace FocusTracker.App.ViewModels
 
         private void Clear()
         {
-            Tiles.Clear(); Lanes.Clear(); Bars.Clear(); Apps.Clear(); Sites.Clear(); DeviceRows.Clear(); Changes.Clear();
+            Tiles.Clear(); Lanes.Clear(); Bars.Clear(); Apps.Clear(); DeviceRows.Clear(); Changes.Clear();
         }
 
         private void Apply(Loaded data)
@@ -384,6 +404,7 @@ namespace FocusTracker.App.ViewModels
 
             BuildApps(data);
             NotifyLists();
+            if (_lastBody != null) ApplyBody(data, _lastBody);
         }
 
         private void BuildDay(Loaded data, (double Prod, double Neu, double Unprod) split, (double Prod, double Neu, double Unprod) prev)
@@ -411,9 +432,11 @@ namespace FocusTracker.App.ViewModels
                         : s.Unprod >= s.Neu && s.Unprod > 0 ? Res("DangerBrush")
                         : s.Neu > 0 ? Res("NeutralBrush")
                         : Res("HighlightBrush");
+                    var header = $"{device.Key} · {hour:00}:00–{(hour + 1) % 24:00}:00";
                     cells.Add(minutes < 1
-                        ? new TimelineCell(Res("NavActiveBrush"), 1, $"{hour:00}:00 — немає активності")
-                        : new TimelineCell(fill, 0.35 + 0.65 * minutes / 60, $"{hour:00}:00 — {Duration(minutes)}"));
+                        ? new TimelineCell(Res("NavActiveBrush"), 1, header, new[] { new TipLine("немає активності", string.Empty, Res("NavActiveBrush")) }, hour, hour == _selectedHour)
+                        : new TimelineCell(fill, 0.35 + 0.65 * minutes / 60, header + $" · {Duration(minutes)}",
+                            TipLines(data, device.Where(h => h.Hour == hour)), hour, hour == _selectedHour));
                 }
                 Lanes.Add(new TimelineLane(device.Key, cells));
             }
@@ -429,8 +452,9 @@ namespace FocusTracker.App.ViewModels
                 var sum = h.Prod + h.Neu + h.Unprod;
                 Bars.Add(new StackBar(hour % 3 == 0 ? hour.ToString("00") : string.Empty, string.Empty,
                     BarArea * h.Prod / max, BarArea * h.Neu / max, BarArea * h.Unprod / max,
-                    $"{hour:00}:00–{hour + 1:00}:00\nПродуктивні {Duration(h.Prod)}\nСуміжні {Duration(h.Neu)}\nНепродуктивні {Duration(h.Unprod)}",
-                    sum > 0 && sum == byHour.Max(x => x.Prod + x.Neu + x.Unprod)));
+                    $"{hour:00}:00–{(hour + 1) % 24:00}:00 · {Duration(sum)}",
+                    TipLines(data, data.Hours.Where(x => x.Hour == hour)), hour,
+                    false, hour == _selectedHour));
             }
             BarsTitle = "По годинах";
 
@@ -469,10 +493,12 @@ namespace FocusTracker.App.ViewModels
                 var name = _period == StatsPeriod.Week
                     ? Uk.TextInfo.ToTitleCase(day.ToString("ddd", Uk))
                     : (day.Day == 1 || day.Day % 5 == 0 ? day.Day.ToString() : string.Empty);
+                var dayRows = data.Daily.Where(d => d.Date == day)
+                    .Select(d => new HourRow { App = d.App, Minutes = d.Minutes });
                 Bars.Add(new StackBar(name, sum >= 1 && (_period == StatsPeriod.Week) ? ShortDuration(sum) : string.Empty,
                     BarArea * s.Prod / max, BarArea * s.Neu / max, BarArea * s.Unprod / max,
-                    $"{day.ToString("ddd, d MMMM", Uk)}\nПродуктивні {Duration(s.Prod)}\nСуміжні {Duration(s.Neu)}\nНепродуктивні {Duration(s.Unprod)}",
-                    day == DateTime.Today));
+                    $"{day.ToString("dddd, d MMMM", Uk)} · {Duration(sum)}",
+                    TipLines(data, dayRows), -1, day == DateTime.Today, false));
             }
             BarsTitle = "По днях";
 
@@ -496,31 +522,70 @@ namespace FocusTracker.App.ViewModels
 
         private void BuildApps(Loaded data)
         {
-            var perApp = data.Daily.GroupBy(d => d.App)
-                .Where(g => data.Programs.ContainsKey(g.Key))
+            Apps.Clear();
+            var rows = _period == StatsPeriod.Day && _selectedHour >= 0
+                ? data.Hours.Where(h => h.Hour == _selectedHour).Select(h => (h.App, h.Minutes))
+                : data.Daily.Select(d => (d.App, d.Minutes));
+            var perApp = rows.GroupBy(r => r.App)
                 .Select(g => (App: g.Key, Minutes: g.Sum(x => x.Minutes)))
                 .Where(a => a.Minutes >= 1)
                 .OrderByDescending(a => a.Minutes)
+                .Take(15)
                 .ToList();
-
-            var apps = perApp.Where(a => !IsSite(a.App)).Take(12).ToList();
-            var sites = perApp.Where(a => IsSite(a.App)).Take(8).ToList();
-            var maxApp = apps.Count > 0 ? apps[0].Minutes : 0;
-            var maxSite = sites.Count > 0 ? sites[0].Minutes : 0;
-
-            foreach (var (app, minutes) in apps)
+            var max = perApp.Count > 0 ? perApp[0].Minutes : 0;
+            foreach (var (app, minutes) in perApp)
             {
                 var info = data.Programs[app];
-                Apps.Add(Row(info.Title, Icon(info.Icon), Duration(minutes), minutes, maxApp, CategoryBrush(info.Category)));
+                Apps.Add(Row(info.Title, Icon(info.Icon), Duration(minutes), minutes, max, CategoryBrush(info.Category)));
             }
-            foreach (var (app, minutes) in sites)
-            {
-                var info = data.Programs[app];
-                Sites.Add(Row(info.Title, Icon(info.Icon), Duration(minutes), minutes, maxSite, CategoryBrush(info.Category)));
-            }
+            AppsTitle = _period == StatsPeriod.Day && _selectedHour >= 0
+                ? $"Програми й сайти о {_selectedHour:00}:00–{(_selectedHour + 1) % 24:00}:00"
+                : "Програми й сайти";
+            OnPropertyChanged(nameof(HasHourFilter));
         }
 
-        private static bool IsSite(string app) => SiteDetector.IsSite(app) || SiteDetector.LooksLikeDomain(app);
+        // Підказка: що саме було в цю годину / цей день, з кольором категорії
+        private static IReadOnlyList<TipLine> TipLines(Loaded data, IEnumerable<HourRow> rows)
+        {
+            var perApp = rows.GroupBy(r => r.App)
+                .Select(g => (App: g.Key, Minutes: g.Sum(x => x.Minutes)))
+                .Where(a => a.Minutes >= 0.5)
+                .OrderByDescending(a => a.Minutes)
+                .ToList();
+            if (perApp.Count == 0)
+                return new[] { new TipLine("немає даних про програми", string.Empty, Res("NavActiveBrush")) };
+            var lines = perApp.Take(6)
+                .Select(a => new TipLine(data.Programs[a.App].Title, Duration(a.Minutes), CategoryBrush(data.Programs[a.App].Category)))
+                .ToList();
+            if (perApp.Count > 6)
+                lines.Add(new TipLine($"ще {perApp.Count - 6}", Duration(perApp.Skip(6).Sum(a => a.Minutes)), Muted));
+            return lines;
+        }
+
+        // ---------- Вибір години ----------
+
+        private int _selectedHour = -1;
+        private Loaded? _last;
+        private Dictionary<DateOnly, CloudBodyDay>? _lastBody;
+
+        public ICommand SelectHourCommand => new RelayCommand(p =>
+        {
+            if (_last == null || _period != StatsPeriod.Day || p is not int hour || hour < 0) return;
+            _selectedHour = _selectedHour == hour ? -1 : hour;
+            Apply(_last);
+        });
+
+        public ICommand ClearHourCommand => new RelayCommand(_ =>
+        {
+            if (_last == null || _selectedHour < 0) return;
+            _selectedHour = -1;
+            Apply(_last);
+        });
+
+        public bool HasHourFilter => _period == StatsPeriod.Day && _selectedHour >= 0;
+
+        private string _appsTitle = "Програми й сайти";
+        public string AppsTitle { get => _appsTitle; private set { _appsTitle = value; OnPropertyChanged(); } }
 
         private void ApplyBody(Loaded data, Dictionary<DateOnly, CloudBodyDay> body)
         {
@@ -551,7 +616,6 @@ namespace FocusTracker.App.ViewModels
 
         private void NotifyLists()
         {
-            OnPropertyChanged(nameof(HasSites));
             OnPropertyChanged(nameof(HasDeviceRows));
             OnPropertyChanged(nameof(HasChanges));
             OnPropertyChanged(nameof(ShowLanes));

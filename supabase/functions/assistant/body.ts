@@ -139,10 +139,10 @@ async function describeSleep(sql: Sql, tz: string, today: string): Promise<strin
     }
     const sleep = estimateSleep(merged, date, now);
     lines.push(sleep
-      ? `- ${label}: ~${clock(sleep.start)}–${clock(sleep.end)} (${hm(sleep.end - sleep.start)}), оцінка за неактивністю пристроїв`
+      ? `- ${label}: ~${clock(sleep.start)}–${clock(sleep.end)} (${hm(sleep.minutes)}), оцінка за неактивністю пристроїв`
       : `- ${label}: невідомо`);
   }
-  return lines.join("\n") + "\n(Оцінка — це перерва, коли не торкався ні ПК, ні телефона: могла бути й прогулянка без телефона.)\n";
+  return lines.join("\n") + "\n(Оцінка — перерви, коли не торкався ні ПК, ні телефона; короткі нічні пробудження (глянув телефон і заснув знову) склеєні в один сон, їхні хвилини не враховані. Могла бути й прогулянка без телефона.)\n";
 }
 
 export interface PhoneSleep {
@@ -215,11 +215,16 @@ async function describeSteps(sql: Sql, tz: string, today: string): Promise<strin
   return lines.join("; ") + asOf + "\n";
 }
 
-// Найдовша перерва без активності у вікні; хвилини рахуються від 00:00 попереднього календарного дня.
-// null — даних немає, перерва коротша за 3 год або ще триває (він, можливо, досі спить).
+// Сон за неактивністю: перерви без активності у вікні, склеєні через короткі пробудження
+// (глянув телефон уночі й заснув знову). Хвилини рахуються від 00:00 попереднього календарного дня;
+// minutes — сон без хвилин пробуджень. null — даних немає, сон коротший за 3 год або ще триває.
+const MIN_GAP_MINUTES = 45;          // коротші перерви — це просто пауза, а не сон
+const MAX_WAKE_ACTIVE_MINUTES = 40;  // стільки активних хвилин між двома перервами ще вважаються пробудженням
+const MAX_WAKE_SPAN_MINUTES = 90;    // і не довше, ніж стільки від кінця однієї перерви до початку наступної
+
 export function estimateSleep(
   merged: Map<string, Uint8Array>, wakeDate: string, now: { date: string; minute: number },
-): { start: number; end: number } | null {
+): { start: number; end: number; minutes: number } | null {
   const prev = merged.get(addDays(wakeDate, -1));
   const day = merged.get(wakeDate);
   if (!prev && !day) return null;
@@ -235,19 +240,44 @@ export function estimateSleep(
   else if (now.date === addDays(wakeDate, -1)) to = Math.min(to, now.minute);
   else if (now.date < wakeDate) return null;
 
-  let best: { start: number; end: number } | null = null;
+  // Завершені перерви (перерва, що триває досі, не рахується: пробудження ще не було)
+  const gaps: { start: number; end: number }[] = [];
   let gapStart = -1;
   for (let m = from; m < to; m++) {
     if (!active(m)) {
       if (gapStart < 0) gapStart = m;
       continue;
     }
-    if (gapStart >= 0 && m - gapStart >= MIN_SLEEP_MINUTES && (!best || m - gapStart > best.end - best.start)) {
-      best = { start: gapStart, end: m };
-    }
+    if (gapStart >= 0 && m - gapStart >= MIN_GAP_MINUTES) gaps.push({ start: gapStart, end: m });
     gapStart = -1;
   }
-  // Перерва, що триває досі, не рахується: пробудження ще не було
+
+  const activeBetween = (a: number, b: number) => {
+    let n = 0;
+    for (let m = a; m < b; m++) if (active(m)) n++;
+    return n;
+  };
+
+  let best: { start: number; end: number; minutes: number } | null = null;
+  let current: { start: number; end: number; awake: number } | null = null;
+  const close = () => {
+    if (!current) return;
+    const minutes = current.end - current.start - current.awake;
+    if (minutes >= MIN_SLEEP_MINUTES && (!best || minutes > best.minutes)) {
+      best = { start: current.start, end: current.end, minutes };
+    }
+  };
+  for (const gap of gaps) {
+    if (current && gap.start - current.end <= MAX_WAKE_SPAN_MINUTES
+        && activeBetween(current.end, gap.start) <= MAX_WAKE_ACTIVE_MINUTES) {
+      current.awake += activeBetween(current.end, gap.start);
+      current.end = gap.end;
+      continue;
+    }
+    close();
+    current = { start: gap.start, end: gap.end, awake: 0 };
+  }
+  close();
   return best;
 }
 
