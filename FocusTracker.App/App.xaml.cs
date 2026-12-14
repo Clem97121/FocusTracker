@@ -122,6 +122,9 @@ namespace FocusTracker.App
 
         protected override async void OnStartup(StartupEventArgs e)
         {
+            // Явна іконка для всіх вікон: інакше панель задач може брати стару закешовану іконку exe
+            EventManager.RegisterClassHandler(typeof(Window), FrameworkElement.LoadedEvent,
+                new RoutedEventHandler((s, _) => { if (s is Window w && w.Icon == null) w.Icon = AppIcon; }));
             const string mutexName = "FocusTrackerAppSingleton";
             bool createdNew;
             _mutex = new Mutex(true, mutexName, out createdNew);
@@ -458,6 +461,25 @@ namespace FocusTracker.App
             services.AddSingleton(new SettingsStore(Path.Combine(Path.GetDirectoryName(dbPath)!, "settings.json")));
 
             Services = services.BuildServiceProvider();
+        }
+
+        private static System.Windows.Media.ImageSource? _appIcon;
+        private static System.Windows.Media.ImageSource? AppIcon
+        {
+            get
+            {
+                if (_appIcon != null) return _appIcon;
+                try
+                {
+                    var path = Path.Combine(AppContext.BaseDirectory, "icon.ico");
+                    var decoder = new System.Windows.Media.Imaging.IconBitmapDecoder(new Uri(path),
+                        System.Windows.Media.Imaging.BitmapCreateOptions.None,
+                        System.Windows.Media.Imaging.BitmapCacheOption.OnLoad);
+                    _appIcon = decoder.Frames.OrderByDescending(f => f.PixelWidth).First();
+                }
+                catch { }
+                return _appIcon;
+            }
         }
 
         private void SetupTrayIcon()
