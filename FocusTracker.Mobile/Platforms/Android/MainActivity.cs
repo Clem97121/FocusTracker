@@ -26,6 +26,12 @@ public class MainActivity : MauiAppCompatActivity
 		HandleIntent(intent);
 	}
 
+	protected override void OnActivityResult(int requestCode, Result resultCode, Intent? data)
+	{
+		base.OnActivityResult(requestCode, resultCode, data);
+		VoiceInput.OnActivityResult(requestCode, resultCode, data);
+	}
+
 	private static void HandleIntent(Intent? intent)
 	{
 		if (intent?.GetBooleanExtra(CoachNotifications.OpenChatExtra, false) != true) return;

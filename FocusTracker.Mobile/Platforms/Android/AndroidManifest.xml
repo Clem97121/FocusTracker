@@ -22,5 +22,12 @@
 		<intent>
 			<action android:name="android.media.action.IMAGE_CAPTURE" />
 		</intent>
+		<!-- Голосові повідомлення Коучу: системне розпізнавання мовлення -->
+		<intent>
+			<action android:name="android.speech.action.RECOGNIZE_SPEECH" />
+		</intent>
+		<intent>
+			<action android:name="android.speech.RecognitionService" />
+		</intent>
 	</queries>
 </manifest>

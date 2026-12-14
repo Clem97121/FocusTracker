@@ -1,4 +1,5 @@
 ﻿using System.Collections.ObjectModel;
+using FocusTracker.Mobile.Platforms.Android;
 using FocusTracker.Mobile.Services;
 
 namespace FocusTracker.Mobile.Pages;
@@ -18,7 +19,8 @@ public class ChatPage : ContentPage
     private readonly CollectionView _list;
     private readonly Entry _input = new() { Placeholder = "Напишіть Коучу…", ReturnType = ReturnType.Send };
     private readonly Button _send = new() { Text = "➤", WidthRequest = 56 };
-    private readonly Button _photo = new() { Text = "📷", WidthRequest = 56 };
+    private readonly Button _photo = new() { Text = "📷", WidthRequest = 48 };
+    private readonly Button _voice = new() { Text = "🎤", WidthRequest = 48 };
     private readonly Button _whatNow = new() { Text = "Що мені зараз робити?" };
     private readonly Label _status = new() { TextColor = Colors.Gray, FontSize = 13 };
     private long _lastId;
@@ -56,6 +58,7 @@ public class ChatPage : ContentPage
         _input.Completed += async (_, _) => await SendAsync(_input.Text);
         _whatNow.Clicked += async (_, _) => await SendAsync("Що мені зараз робити?");
         _photo.Clicked += async (_, _) => await SendPhotoAsync();
+        _voice.Clicked += async (_, _) => await DictateAsync();
 
         var grid = new Grid
         {
@@ -68,8 +71,8 @@ public class ChatPage : ContentPage
         grid.Add(new Grid
         {
             ColumnSpacing = 8,
-            ColumnDefinitions = { new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) },
-            Children = { _photo, _input.Column(1), _send.Column(2) },
+            ColumnDefinitions = { new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) },
+            Children = { _photo, _voice.Column(1), _input.Column(2), _send.Column(3) },
         }, 0, 2);
         Content = grid;
     }
@@ -135,6 +138,32 @@ public class ChatPage : ContentPage
         }
     }
 
+    // Голосове повідомлення: розпізнаний текст дописується в поле вводу, щоб його можна було виправити
+    // чи продиктувати ще шматок; надсилається кнопкою ➤
+    private async Task DictateAsync()
+    {
+        if (_sending) return;
+        var activity = Platform.CurrentActivity;
+        if (activity == null) return;
+        if (!VoiceInput.IsAvailable(activity))
+        {
+            _status.Text = "На телефоні немає розпізнавання мовлення: встановіть або увімкніть застосунок Google.";
+            return;
+        }
+        try
+        {
+            var text = await VoiceInput.ListenAsync(activity);
+            if (string.IsNullOrWhiteSpace(text)) return;
+            var current = _input.Text?.TrimEnd();
+            _input.Text = string.IsNullOrEmpty(current) ? text : $"{current} {text}";
+            _status.Text = "Перевірте текст і натисніть ➤";
+        }
+        catch (Exception ex)
+        {
+            _status.Text = $"Не вдалося розпізнати голос: {ex.Message}";
+        }
+    }
+
     // Фото їжі (чи будь-чого) для Коуча; текст з поля вводу йде підписом
     private async Task SendPhotoAsync()
     {
@@ -189,7 +218,7 @@ public class ChatPage : ContentPage
         if (string.IsNullOrEmpty(text) || _sending) return;
 
         _sending = true;
-        _send.IsEnabled = _whatNow.IsEnabled = _photo.IsEnabled = false;
+        _send.IsEnabled = _whatNow.IsEnabled = _photo.IsEnabled = _voice.IsEnabled = false;
         _input.Text = "";
         _status.Text = "Думаю…";
         try
@@ -209,7 +238,7 @@ public class ChatPage : ContentPage
         finally
         {
             _sending = false;
-            _send.IsEnabled = _whatNow.IsEnabled = _photo.IsEnabled = true;
+            _send.IsEnabled = _whatNow.IsEnabled = _photo.IsEnabled = _voice.IsEnabled = true;
         }
     }
 
