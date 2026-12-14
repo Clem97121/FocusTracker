@@ -52,6 +52,7 @@ async function report() {
     tabId: tab.id,
     url: tab.url || tab.pendingUrl || "",
     title: tab.title || "",
+    favIconUrl: tab.favIconUrl || "",
   }));
 }
 
@@ -72,7 +73,7 @@ async function closeTab(tabId) {
 
 chrome.tabs.onActivated.addListener(report);
 chrome.tabs.onUpdated.addListener((tabId, change, tab) => {
-  if (tab.active && (change.url || change.title || change.status === "complete")) report();
+  if (tab.active && (change.url || change.title || change.favIconUrl || change.status === "complete")) report();
 });
 chrome.windows.onFocusChanged.addListener(report);
 
