@@ -1,8 +1,5 @@
-﻿using System.Windows.Controls;
+using System.Windows.Controls;
 using FocusTracker.App.ViewModels;
-using LiveChartsCore.SkiaSharpView.WPF;
-using FocusTracker.App.Controls;
-using LiveChartsCore;
 
 namespace FocusTracker.App.Views
 {
@@ -11,12 +8,7 @@ namespace FocusTracker.App.Views
         public StatsPage()
         {
             InitializeComponent();
-            DataContext = new PeriodStatsViewModel();
-            //chart.Tooltip = new CustomTooltip(); // это теперь работает
+            DataContext = new StatsDashboardViewModel();
         }
-
-        public CartesianChart Chart => chart;
     }
-
-
 }

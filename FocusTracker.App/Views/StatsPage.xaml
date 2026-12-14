@@ -1,201 +1,263 @@
 ﻿<UserControl x:Class="FocusTracker.App.Views.StatsPage"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:sys="clr-namespace:System;assembly=mscorlib"
-             xmlns:lvc="clr-namespace:LiveChartsCore.SkiaSharpView.WPF;assembly=LiveChartsCore.SkiaSharpView.WPF"
-             xmlns:local="clr-namespace:FocusTracker.App.Controls"
              Background="Transparent">
 
-    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto">
-        <StackPanel Margin="0 0 12 0">
+    <UserControl.Resources>
+        <!-- Рядок «іконка, назва, смужка, час» для програм, сайтів і пристроїв -->
+        <DataTemplate x:Key="BarRowTemplate">
+            <Grid Margin="0 0 0 10" ToolTip="{Binding Title}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="24"/>
+                    <ColumnDefinition Width="150"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="90"/>
+                </Grid.ColumnDefinitions>
+                <Image Width="18" Height="18" HorizontalAlignment="Left" VerticalAlignment="Center"
+                       Source="{Binding Icon}"/>
+                <TextBlock Grid.Column="1" Text="{Binding Title}" Foreground="{StaticResource TextBrush}"
+                           FontSize="13" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0 0 8 0"/>
+                <Border Grid.Column="2" Height="8" CornerRadius="4" Background="{StaticResource NavActiveBrush}" VerticalAlignment="Center">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="{Binding Fill}"/>
+                            <ColumnDefinition Width="{Binding Rest}"/>
+                        </Grid.ColumnDefinitions>
+                        <Border CornerRadius="4" Background="{Binding Brush}"/>
+                    </Grid>
+                </Border>
+                <TextBlock Grid.Column="3" Text="{Binding Value}" Foreground="{StaticResource MutedTextBrush}"
+                           FontSize="12" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+            </Grid>
+        </DataTemplate>
 
-            <WrapPanel Orientation="Horizontal" Margin="0 0 0 12">
-                <!-- Пристрій (лише коли є інші пристрої з хмари) -->
-                <ComboBox ItemsSource="{Binding Devices}"
+        <Style x:Key="CardTitle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="15"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
+            <Setter Property="Margin" Value="0 0 0 12"/>
+        </Style>
+
+        <Style x:Key="LegendDot" TargetType="Ellipse">
+            <Setter Property="Width" Value="9"/>
+            <Setter Property="Height" Value="9"/>
+            <Setter Property="Margin" Value="12 0 5 0"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+    </UserControl.Resources>
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Margin="0 0 12 16">
+
+            <!-- Панель: період, дата, пристрій -->
+            <DockPanel Margin="0 0 0 14" LastChildFill="False">
+                <StackPanel Orientation="Horizontal" DockPanel.Dock="Left" VerticalAlignment="Center">
+                    <RadioButton Content="День" GroupName="StatsPeriod" Margin="0"
+                                 Style="{StaticResource SectionTabStyle}" IsChecked="{Binding IsDay, Mode=TwoWay}"/>
+                    <RadioButton Content="Тиждень" GroupName="StatsPeriod"
+                                 Style="{StaticResource SectionTabStyle}" IsChecked="{Binding IsWeek, Mode=TwoWay}"/>
+                    <RadioButton Content="Місяць" GroupName="StatsPeriod"
+                                 Style="{StaticResource SectionTabStyle}" IsChecked="{Binding IsMonth, Mode=TwoWay}"/>
+                </StackPanel>
+
+                <StackPanel Orientation="Horizontal" DockPanel.Dock="Left" VerticalAlignment="Center" Margin="24 0 0 0">
+                    <Button Style="{StaticResource IconButtonStyle}" Width="32" Height="32" Command="{Binding PrevCommand}"
+                            FontFamily="Segoe MDL2 Assets" Content="&#xE76B;" ToolTip="Назад"/>
+                    <TextBlock Text="{Binding PeriodTitle}" Foreground="{StaticResource TextBrush}" FontSize="15" FontWeight="SemiBold"
+                               MinWidth="200" TextAlignment="Center" VerticalAlignment="Center" Margin="10 0"/>
+                    <Button Style="{StaticResource IconButtonStyle}" Width="32" Height="32" Command="{Binding NextCommand}"
+                            IsEnabled="{Binding CanGoNext}"
+                            FontFamily="Segoe MDL2 Assets" Content="&#xE76C;" ToolTip="Далі"/>
+                    <Button Style="{StaticResource IconButtonStyle}" Height="32" Padding="12 0" Margin="8 0 0 0"
+                            Command="{Binding TodayCommand}" Content="Сьогодні"/>
+                </StackPanel>
+
+                <ComboBox DockPanel.Dock="Right" ItemsSource="{Binding Devices}"
                           SelectedItem="{Binding SelectedDevice, Mode=TwoWay}"
-                          DisplayMemberPath="Name"
-                          Width="250"
-                          HorizontalAlignment="Left"
-                          Margin="0 0 16 0"
-                          VerticalAlignment="Center"
+                          DisplayMemberPath="Name" Width="230" VerticalAlignment="Center"
                           Style="{StaticResource CustomComboBox}"
                           Visibility="{Binding HasRemoteDevices, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+            </DockPanel>
 
-
-
-                <!-- Тумблер -->
-                <StackPanel Orientation="Horizontal" Margin="0 0 16 0" VerticalAlignment="Center">
-                    <TextBlock Text="Один день"
-                               Foreground="{StaticResource TextBrush}"
-                               Opacity="0.6"
-                               FontSize="14"
-                               VerticalAlignment="Center"
-                               Margin="0 0 10 0"/>
-                    <ToggleButton IsChecked="{Binding IsRangeMode, Mode=TwoWay}"
-                                  Style="{StaticResource AnimatedToggleSwitch}"
-                                  VerticalAlignment="Center"/>
-                    <TextBlock Text="Проміжок дат"
-                               Foreground="{StaticResource TextBrush}"
-                               Opacity="0.6"
-                               FontSize="14"
-                               VerticalAlignment="Center"
-                               Margin="10 0 0 0"/>
-                </StackPanel>
-
-                <!-- Один день -->
-                <DatePicker SelectedDate="{Binding SelectedDate, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                            DisplayDateStart="{Binding MinDate}"
-                            DisplayDateEnd="{x:Static sys:DateTime.Today}"
-                            Width="116"
-                            HorizontalAlignment="Left"
-                            VerticalAlignment="Center"
-                            Style="{StaticResource CustomDatePicker}"
-                            Visibility="{Binding IsRangeMode, Converter={StaticResource InverseBooleanToVisibilityConverter}}"/>
-
-                <!-- Проміжок -->
-                <StackPanel Orientation="Horizontal"
-                            VerticalAlignment="Center"
-                            Visibility="{Binding IsRangeMode, Converter={StaticResource BooleanToVisibilityConverter}}">
-                    <DatePicker SelectedDate="{Binding StartDate, Mode=TwoWay}"
-                                DisplayDateStart="{Binding MinDate}"
-                                DisplayDateEnd="{x:Static sys:DateTime.Today}"
-                                Width="116"
-                                Style="{StaticResource CustomDatePicker}"/>
-                    <DatePicker SelectedDate="{Binding EndDate, Mode=TwoWay}"
-                                DisplayDateStart="{Binding StartDate}"
-                                DisplayDateEnd="{x:Static sys:DateTime.Today}"
-                                Width="116"
-                                Margin="15,0,0,0"
-                                Style="{StaticResource CustomDatePicker}"/>
-                </StackPanel>
-            </WrapPanel>
-
-            <TextBlock Text="{Binding ComputerTimeText}"
-                       FontSize="14"
-                       Foreground="{StaticResource MutedTextBrush}"
-                       Margin="0 0 0 16"
-                       ToolTip="Хвилини, коли ви були хоча б за одним пристроєм. Одночасна робота на кількох пристроях рахується один раз."/>
-
-            <Border Style="{StaticResource CardStyle}" Margin="0 0 0 16">
-            <StackPanel>
-            <!-- Графік -->
-            <lvc:CartesianChart x:Name="chart"
-                                Series="{Binding Series}"
-                                XAxes="{Binding XAxes}"
-                                YAxes="{Binding YAxes}"
-                                TooltipPosition="Top"
-                                Height="280"
-                                Margin="0 0 0 12">
-                <lvc:CartesianChart.Tooltip>
-                    <local:CustomTooltip/>
-                </lvc:CartesianChart.Tooltip>
-            </lvc:CartesianChart>
-
-            <!-- Легенда -->
-            <StackPanel Orientation="Horizontal">
-                <StackPanel Orientation="Horizontal" Margin="0,0,20,0">
-                    <Rectangle Width="12" Height="12" RadiusX="3" RadiusY="3" Fill="{StaticResource ProductiveBrush}" Margin="0,0,5,0"/>
-                    <TextBlock Text="Продуктивні" VerticalAlignment="Center" Foreground="White"/>
-                </StackPanel>
-                <StackPanel Orientation="Horizontal" Margin="0,0,20,0">
-                    <Rectangle Width="12" Height="12" RadiusX="3" RadiusY="3" Fill="{StaticResource NeutralBrush}" Margin="0,0,5,0"/>
-                    <TextBlock Text="Суміжні" VerticalAlignment="Center" Foreground="White"/>
-                </StackPanel>
-                <StackPanel Orientation="Horizontal">
-                    <Rectangle Width="12" Height="12" RadiusX="3" RadiusY="3" Fill="{StaticResource UnproductiveBrush}" Margin="0,0,5,0"/>
-                    <TextBlock Text="Непродуктивні" VerticalAlignment="Center" Foreground="White"/>
-                </StackPanel>
-            </StackPanel>
-
-            </StackPanel>
-            </Border>
-
-            <Border Style="{StaticResource CardStyle}">
-            <StackPanel>
-            <!-- Список програм -->
-            <TextBlock Text="Розподіл часу по програмах за день"
-                       FontSize="15"
-                       FontWeight="SemiBold"
-                       Foreground="White"
-                       Margin="0 0 0 12"/>
-
-            <ItemsControl ItemsSource="{Binding DailyPrograms}">
+            <!-- Плитки -->
+            <ItemsControl ItemsSource="{Binding Tiles}" Margin="0 0 0 6">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <UniformGrid Rows="1"/>
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>
-                        <Grid Margin="0 0 0 8">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="260"/>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="100"/>
-                            </Grid.ColumnDefinitions>
-
-                            <!-- Иконка + имя -->
-                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <Image Width="20" Height="20" Margin="0 0 6 0"
-                           Source="{Binding IconBytes, Converter={StaticResource ByteArrayToImageConverter}}"/>
-                                <TextBlock Text="{Binding DisplayName}"
-                               Foreground="White"
-                               FontWeight="SemiBold"
-                               FontSize="14"
-                               TextTrimming="CharacterEllipsis"
-                               ToolTip="{Binding DisplayLabel}"/>
+                        <Border Style="{StaticResource CardStyle}" Margin="0 0 10 10" Padding="16 14">
+                            <StackPanel>
+                                <TextBlock Text="{Binding Title}" Foreground="{StaticResource MutedTextBrush}" FontSize="12"/>
+                                <TextBlock Text="{Binding Value}" Foreground="{StaticResource TextBrush}" FontSize="24"
+                                           FontWeight="Bold" Margin="0 4 0 2" TextTrimming="CharacterEllipsis"/>
+                                <TextBlock Text="{Binding Sub}" Foreground="{Binding SubBrush}" FontSize="12"
+                                           TextTrimming="CharacterEllipsis" ToolTip="{Binding Sub}"/>
                             </StackPanel>
-
-                            <!-- Двухцветный прогрессбар -->
-                            <Grid Grid.Column="1" Height="10" Margin="10 0" Background="{StaticResource NavActiveBrush}">
-                                <Grid HorizontalAlignment="Stretch" x:Name="ProgressGrid">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition>
-                                            <ColumnDefinition.Width>
-                                                <MultiBinding Converter="{StaticResource PercentToGridLengthConverter}">
-                                                    <Binding Path="ActiveFillPercent"/>
-                                                    <Binding ElementName="ProgressGrid" Path="ActualWidth"/>
-                                                </MultiBinding>
-                                            </ColumnDefinition.Width>
-                                        </ColumnDefinition>
-                                        <ColumnDefinition>
-                                            <ColumnDefinition.Width>
-                                                <MultiBinding Converter="{StaticResource PercentToGridLengthConverter}">
-                                                    <Binding Path="PassiveFillPercent"/>
-                                                    <Binding ElementName="ProgressGrid" Path="ActualWidth"/>
-                                                </MultiBinding>
-                                            </ColumnDefinition.Width>
-                                        </ColumnDefinition>
-                                    </Grid.ColumnDefinitions>
-
-                                    <Rectangle Grid.Column="0"
-                                   Fill="{Binding ActiveBrush}"
-                                   Height="10"/>
-                                    <Rectangle Grid.Column="1"
-                                   Fill="{Binding PassiveBrush}"
-                                   Height="10"/>
-                                </Grid>
-                            </Grid>
-
-                            <!-- Колонка с временем -->
-                            <StackPanel Grid.Column="2" HorizontalAlignment="Left" VerticalAlignment="Center">
-                                <TextBlock Text="{Binding Minutes, Converter={StaticResource DurationToReadableStringConverter}}" 
-               Foreground="White"
-               FontSize="12"
-               TextAlignment="Left"/>
-                                <TextBlock Text="{Binding ActiveMinutes, Converter={StaticResource DurationToReadableStringConverter}, StringFormat=активно: {0}}" 
-               Foreground="White"
-               FontSize="10"
-               Opacity="0.6"
-               TextAlignment="Left"/>
-                            </StackPanel>
-
-                        </Grid>
+                        </Border>
                     </DataTemplate>
                 </ItemsControl.ItemTemplate>
             </ItemsControl>
-            </StackPanel>
+
+            <TextBlock Text="За цей період ще немає даних." Foreground="{StaticResource MutedTextBrush}" FontSize="14"
+                       Margin="4 0 0 14"
+                       Visibility="{Binding IsEmpty, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+
+            <!-- День: стрічка пристроїв -->
+            <Border Style="{StaticResource CardStyle}" Margin="0 0 10 10"
+                    Visibility="{Binding ShowLanes, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <StackPanel>
+                    <TextBlock Text="Стрічка дня" Style="{StaticResource CardTitle}"/>
+                    <ItemsControl ItemsSource="{Binding Lanes}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Grid Margin="0 0 0 6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="120"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="{Binding Name}" Foreground="{StaticResource MutedTextBrush}" FontSize="12"
+                                               VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"/>
+                                    <ItemsControl Grid.Column="1" ItemsSource="{Binding Cells}">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <UniformGrid Rows="1" Columns="24"/>
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border Height="22" Margin="1 0" CornerRadius="3" Background="{Binding Fill}"
+                                                        Opacity="{Binding Opacity}" ToolTip="{Binding Tip}"/>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <Grid Margin="120 2 0 0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition/><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/>
+                            <ColumnDefinition/><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="00" Foreground="{StaticResource MutedTextBrush}" FontSize="11"/>
+                        <TextBlock Grid.Column="1" Text="03" Foreground="{StaticResource MutedTextBrush}" FontSize="11"/>
+                        <TextBlock Grid.Column="2" Text="06" Foreground="{StaticResource MutedTextBrush}" FontSize="11"/>
+                        <TextBlock Grid.Column="3" Text="09" Foreground="{StaticResource MutedTextBrush}" FontSize="11"/>
+                        <TextBlock Grid.Column="4" Text="12" Foreground="{StaticResource MutedTextBrush}" FontSize="11"/>
+                        <TextBlock Grid.Column="5" Text="15" Foreground="{StaticResource MutedTextBrush}" FontSize="11"/>
+                        <TextBlock Grid.Column="6" Text="18" Foreground="{StaticResource MutedTextBrush}" FontSize="11"/>
+                        <TextBlock Grid.Column="7" Text="21" Foreground="{StaticResource MutedTextBrush}" FontSize="11"/>
+                    </Grid>
+                </StackPanel>
             </Border>
 
+            <!-- Стовпчики: години (день) або дні (тиждень/місяць) -->
+            <Border Style="{StaticResource CardStyle}" Margin="0 0 10 10">
+                <StackPanel>
+                    <DockPanel Margin="0 0 0 12">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Ellipse Style="{StaticResource LegendDot}" Fill="{StaticResource SuccessBrush}"/>
+                            <TextBlock Text="Продуктивні" Foreground="{StaticResource MutedTextBrush}" FontSize="12"/>
+                            <Ellipse Style="{StaticResource LegendDot}" Fill="{StaticResource NeutralBrush}"/>
+                            <TextBlock Text="Суміжні" Foreground="{StaticResource MutedTextBrush}" FontSize="12"/>
+                            <Ellipse Style="{StaticResource LegendDot}" Fill="{StaticResource DangerBrush}"/>
+                            <TextBlock Text="Непродуктивні" Foreground="{StaticResource MutedTextBrush}" FontSize="12"/>
+                        </StackPanel>
+                        <TextBlock Text="{Binding BarsTitle}" Style="{StaticResource CardTitle}" Margin="0"/>
+                    </DockPanel>
 
+                    <ItemsControl ItemsSource="{Binding Bars}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <UniformGrid Rows="1"/>
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <StackPanel Margin="2 0" Background="Transparent" ToolTip="{Binding Tip}">
+                                    <TextBlock Text="{Binding Top}" Foreground="{StaticResource MutedTextBrush}" FontSize="11"
+                                               HorizontalAlignment="Center" Height="16"/>
+                                    <Grid Height="150">
+                                        <StackPanel VerticalAlignment="Bottom">
+                                            <Border Height="{Binding UnprodHeight}" Background="{StaticResource DangerBrush}" CornerRadius="3 3 0 0"/>
+                                            <Border Height="{Binding NeuHeight}" Background="{StaticResource NeutralBrush}"/>
+                                            <Border Height="{Binding ProdHeight}" Background="{StaticResource SuccessBrush}"/>
+                                        </StackPanel>
+                                    </Grid>
+                                    <Border Height="2" Margin="0 2 0 0" CornerRadius="1" Background="{StaticResource HighlightBrush}"
+                                            Visibility="{Binding Highlight, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                                    <TextBlock Text="{Binding Label}" Foreground="{StaticResource MutedTextBrush}" FontSize="11"
+                                               HorizontalAlignment="Center" Margin="0 4 0 0"/>
+                                </StackPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
 
+                    <TextBlock Text="{Binding BalanceText}" Foreground="{StaticResource MutedTextBrush}" FontSize="12" Margin="0 12 0 0"/>
+                </StackPanel>
+            </Border>
 
+            <!-- Списки -->
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="3*"/>
+                    <ColumnDefinition Width="2*"/>
+                </Grid.ColumnDefinitions>
 
+                <Border Style="{StaticResource CardStyle}" Margin="0 0 10 10" VerticalAlignment="Top">
+                    <StackPanel>
+                        <TextBlock Text="Програми" Style="{StaticResource CardTitle}"/>
+                        <ItemsControl ItemsSource="{Binding Apps}" ItemTemplate="{StaticResource BarRowTemplate}"/>
+                    </StackPanel>
+                </Border>
+
+                <StackPanel Grid.Column="1">
+                    <Border Style="{StaticResource CardStyle}" Margin="0 0 10 10"
+                            Visibility="{Binding HasChanges, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <StackPanel>
+                            <TextBlock Text="Що змінилось" Style="{StaticResource CardTitle}"/>
+                            <ItemsControl ItemsSource="{Binding Changes}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid Margin="0 0 0 10">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="24"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <Image Width="18" Height="18" HorizontalAlignment="Left" Source="{Binding Icon}"/>
+                                            <TextBlock Grid.Column="1" Text="{Binding Title}" Foreground="{StaticResource TextBrush}"
+                                                       FontSize="13" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Grid.Column="2" Text="{Binding Delta}" Foreground="{Binding Brush}"
+                                                       FontSize="13" FontWeight="SemiBold"/>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <TextBlock Text="порівняно з попереднім періодом" Foreground="{StaticResource MutedTextBrush}" FontSize="11"/>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource CardStyle}" Margin="0 0 10 10"
+                            Visibility="{Binding HasSites, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <StackPanel>
+                            <TextBlock Text="Сайти" Style="{StaticResource CardTitle}"/>
+                            <ItemsControl ItemsSource="{Binding Sites}" ItemTemplate="{StaticResource BarRowTemplate}"/>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource CardStyle}" Margin="0 0 10 10"
+                            Visibility="{Binding HasDeviceRows, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <StackPanel>
+                            <TextBlock Text="Пристрої" Style="{StaticResource CardTitle}"/>
+                            <ItemsControl ItemsSource="{Binding DeviceRows}" ItemTemplate="{StaticResource BarRowTemplate}"/>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </Grid>
         </StackPanel>
     </ScrollViewer>
 </UserControl>
