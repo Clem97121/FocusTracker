@@ -61,6 +61,9 @@ public class AppSettings
     // === Віджет на робочому столі (лише цей пристрій)
     public bool WidgetEnabled { get; set; }
 
+    // Вигляд віджета: compact, focus, coach, day, strip
+    public string WidgetStyle { get; set; } = "compact";
+
     // Поверх інших вікон чи звичайне вікно, яке перекривають інші програми
     public bool WidgetTopmost { get; set; } = true;
 

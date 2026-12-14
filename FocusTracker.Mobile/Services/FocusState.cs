@@ -18,6 +18,16 @@ public static class FocusState
 
     public static string Reason => Preferences.Get("focus.reason", "");
 
+    // Коли фокус увімкнули (час зміни рядка ft_focus) — для кільця прогресу у віджеті
+    public static DateTime? StartedUtc
+    {
+        get
+        {
+            var ticks = Preferences.Get("focus.started", 0L);
+            return ticks > 0 ? new DateTime(ticks, DateTimeKind.Utc) : null;
+        }
+    }
+
     public static IReadOnlyList<string> Apps =>
         Preferences.Get("focus.apps", "").Split('\n', StringSplitOptions.RemoveEmptyEntries);
 
@@ -44,7 +54,7 @@ public static class FocusState
     public static async Task RefreshAsync(PhoneAccount account)
     {
         var token = await account.GetAccessTokenAsync();
-        using var rows = await account.Api().SelectAsync("ft_focus", "select=until,reason,apps&id=eq.1", token);
+        using var rows = await account.Api().SelectAsync("ft_focus", "select=until,reason,apps,updated_at&id=eq.1", token);
         var row = rows.RootElement.EnumerateArray().FirstOrDefault();
         if (row.ValueKind != JsonValueKind.Object) return;
 
@@ -53,7 +63,10 @@ public static class FocusState
             : null;
         var apps = row.GetProperty("apps").EnumerateArray().Select(a => a.GetString() ?? "").Where(a => a.Length > 0);
         Set(until, row.GetProperty("reason").GetString() ?? "", apps);
+        Preferences.Set("focus.started", row.TryGetProperty("updated_at", out var updated) && updated.ValueKind == JsonValueKind.String
+            ? updated.GetDateTime().ToUniversalTime().Ticks
+            : 0L);
         FocusGuardService.Sync(global::Android.App.Application.Context);
-        FocusWidget.UpdateAll(global::Android.App.Application.Context);
+        HomeWidgets.UpdateAll(global::Android.App.Application.Context);
     }
 }

@@ -1,23 +1,39 @@
 using FocusTracker.App.Helpers;
+using FocusTracker.App.Jarvis;
+using FocusTracker.App.Services;
 using FocusTracker.Data;
 using FocusTracker.Domain;
-using FocusTracker.Domain.Interfaces;
 using Microsoft.Extensions.DependencyInjection;
 using System;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Threading;
 
 namespace FocusTracker.App.Views
 {
-    // Маленьке вікно на робочому столі: час за комп'ютером, частка продуктивного, фокус і найближчий ліміт
+    // Маленьке вікно на робочому столі. П'ять виглядів (налаштування WidgetStyle):
+    // compact — час, % продуктивного, фокус і найближчий ліміт; focus — таймер фокус-режиму;
+    // coach — задачі на сьогодні й остання порада Коуча; day — день цілком; strip — один рядок.
     public partial class DesktopWidget : Window
     {
+        public static readonly string[] Styles = { "compact", "focus", "coach", "day", "strip" };
+
+        public record AppRow(string Name, string Time, double BarWidth, Brush Color);
+        public record LimitRow(string Name, string Left, Brush Color);
+
+        private const double DayBarMax = 140;
+
         private readonly SettingsStore _settings;
         private readonly FocusMode _focus;
-        private readonly DispatcherTimer _timer;
+        private readonly CloudAssistant _cloud;
+        private readonly WidgetDataSource _data = new();
+        private readonly DispatcherTimer _dataTimer;
+        private readonly DispatcherTimer _clockTimer;
+        private string _style = "compact";
         private bool _refreshing;
 
         public event Action? OpenRequested;
@@ -27,22 +43,28 @@ namespace FocusTracker.App.Views
             InitializeComponent();
             _settings = App.Services.GetRequiredService<SettingsStore>();
             _focus = App.Services.GetRequiredService<FocusMode>();
+            _cloud = App.Services.GetRequiredService<CloudAssistant>();
+
+            _dataTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
+            _dataTimer.Tick += async (_, _) => await RefreshAsync();
+            // Таймер фокусу йде щосекунди лише у вигляді «Фокус-таймер»
+            _clockTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+            _clockTimer.Tick += (_, _) => UpdateFocus();
 
             ApplyTopmost(_settings.Current.WidgetTopmost);
+            ApplyStyle(_settings.Current.WidgetStyle);
             _focus.Changed += OnFocusChanged;
-
-            _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
-            _timer.Tick += async (_, _) => await RefreshAsync();
 
             Loaded += async (_, _) =>
             {
                 PlaceOnScreen();
-                _timer.Start();
+                _dataTimer.Start();
                 await RefreshAsync();
             };
             Closed += (_, _) =>
             {
-                _timer.Stop();
+                _dataTimer.Stop();
+                _clockTimer.Stop();
                 _focus.Changed -= OnFocusChanged;
             };
         }
@@ -53,6 +75,26 @@ namespace FocusTracker.App.Views
             TopmostItem.IsChecked = topmost;
         }
 
+        public void ApplyStyle(string? style)
+        {
+            var next = style != null && Styles.Contains(style) ? style : "compact";
+            var changed = next != _style;
+            _style = next;
+
+            CompactView.Visibility = Show("compact");
+            FocusView.Visibility = Show("focus");
+            CoachView.Visibility = Show("coach");
+            DayView.Visibility = Show("day");
+            StripView.Visibility = Show("strip");
+            foreach (var item in StyleMenu.Items.OfType<MenuItem>())
+                item.IsChecked = (string)item.Tag == _style;
+
+            if (_style == "focus") _clockTimer.Start(); else _clockTimer.Stop();
+            if (changed && IsLoaded) _ = RefreshAsync();
+        }
+
+        private Visibility Show(string style) => _style == style ? Visibility.Visible : Visibility.Collapsed;
+
         private void OnFocusChanged() => Dispatcher.BeginInvoke(new Action(UpdateFocus));
 
         public async Task RefreshAsync()
@@ -61,10 +103,8 @@ namespace FocusTracker.App.Views
             _refreshing = true;
             try
             {
-                UpdateFocus();
-                await LoadUsageAsync();
-                await LoadNearestLimitAsync();
-                UpdatedText.Text = DateTime.Now.ToString("HH:mm");
+                await _data.RefreshAsync(needsCloud: _style is "coach" or "day");
+                Render();
             }
             catch (Exception ex)
             {
@@ -76,88 +116,162 @@ namespace FocusTracker.App.Views
             }
         }
 
+        private void Render()
+        {
+            var total = _data.TotalMinutes;
+            var percent = total > 0 ? $"{Math.Round(_data.ProductiveMinutes * 100 / total)}%" : "—";
+            UpdatedText.Text = DateTime.Now.ToString("HH:mm");
+
+            CompactTotal.Text = Format(total);
+            CompactPercent.Text = percent;
+            FillBar(CompactBar);
+            var nearest = _data.Limits.FirstOrDefault();
+            CompactLimit.Text = nearest == null ? "" : LimitText(nearest);
+            CompactLimit.Foreground = Res(nearest != null && nearest.LeftMinutes <= 10 ? "DangerBrush" : "TextBrush");
+            CompactLimit.Visibility = nearest == null ? Visibility.Collapsed : Visibility.Visible;
+
+            CoachHeader.Text = $"Сьогодні · {_data.TasksDone} з {_data.TasksTotal}";
+            CoachXp.Text = _data.XpToday > 0 ? $"+{_data.XpToday} XP" : "";
+            CoachTasks.ItemsSource = _data.Tasks;
+            CoachNoTasks.Visibility = _data.Tasks.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            CoachNoteText.Text = _data.CoachText != null ? $"{AssistantInfo.Name}: {_data.CoachText}" : "";
+            CoachNote.Visibility = _data.CoachText != null ? Visibility.Visible : Visibility.Collapsed;
+
+            DayTotal.Text = Format(total);
+            DayPercent.Text = percent;
+            FillBar(DayBar);
+            DaySleep.Text = _data.SleepMinutes is { } sleep ? $"{sleep / 60}:{sleep % 60:00}" : "—";
+            DaySteps.Text = _data.Steps is { } steps ? steps.ToString("N0", System.Globalization.CultureInfo.GetCultureInfo("uk-UA")) : "—";
+            DayTasks.Text = $"{_data.TasksDone} / {_data.TasksTotal}";
+            var top = Math.Max(_data.TopApps.FirstOrDefault()?.Minutes ?? 1, 1);
+            DayApps.ItemsSource = _data.TopApps
+                .Select(a => new AppRow(a.Name, Short(a.Minutes), Math.Max(4, a.Minutes / top * DayBarMax), CategoryBrush(a.Category)))
+                .ToList();
+            DayLimits.ItemsSource = _data.Limits.Take(3)
+                .Select(l => new LimitRow(l.Name, l.LeftMinutes >= 1 ? Format(Math.Floor(l.LeftMinutes)) : "вичерпано",
+                    Res(l.LeftMinutes <= 10 ? "DangerBrush" : "TextBrush")))
+                .ToList();
+            DayLimitsPanel.Visibility = _data.Limits.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+
+            StripTotal.Text = Short(total);
+            StripPercent.Text = percent;
+
+            UpdateFocus();
+        }
+
         private void UpdateFocus()
         {
-            if (!_focus.IsActive || _focus.Until is not { } until)
+            var active = _focus.IsActive && _focus.Until is not null;
+            var until = _focus.Until ?? DateTime.Now;
+            var left = until - DateTime.Now;
+            if (left < TimeSpan.Zero) left = TimeSpan.Zero;
+            var leftMinutes = (int)Math.Ceiling(left.TotalMinutes);
+
+            CompactFocus.Text = active ? $"Фокус: залишилось {Format(leftMinutes)} (до {until:HH:mm})" : "";
+            CompactFocus.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
+            DayFocus.Text = CompactFocus.Text;
+            DayFocus.Visibility = CompactFocus.Visibility;
+            StripFocus.Text = active ? $"фокус {Format(leftMinutes)}" : "";
+            StripFocus.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
+            StripFocusDot.Visibility = StripFocus.Visibility;
+
+            if (active)
             {
-                FocusText.Visibility = Visibility.Collapsed;
+                FocusTimer.Text = left.TotalHours >= 1 ? left.ToString(@"h\:mm\:ss") : left.ToString(@"mm\:ss");
+                FocusUntil.Text = $"до {until:HH:mm}";
+                FocusReason.Text = string.IsNullOrWhiteSpace(_focus.Reason) ? "Фокус-режим" : $"Фокус: {_focus.Reason}";
+                FocusBlocked.Text = $"Заблоковано: {string.Join(", ", _focus.BlockedApps)}";
+                FocusBlocked.Visibility = Visibility.Visible;
+                AskFocusButton.Visibility = Visibility.Collapsed;
+                var started = _focus.Started ?? DateTime.Now;
+                var length = (until - started).TotalSeconds;
+                DrawArc(length > 0 ? Math.Clamp(left.TotalSeconds / length, 0, 1) : 0);
+            }
+            else
+            {
+                FocusTimer.Text = Short(_data.TotalMinutes);
+                FocusUntil.Text = "сьогодні";
+                FocusReason.Text = "Фокус не увімкнено";
+                FocusBlocked.Visibility = Visibility.Collapsed;
+                AskFocusButton.Visibility = _cloud.IsActive ? Visibility.Visible : Visibility.Collapsed;
+                DrawArc(0);
+            }
+        }
+
+        // Дуга від 12 години за годинниковою стрілкою: скільки фокусу ще лишилось
+        private void DrawArc(double fraction)
+        {
+            const double size = 132, stroke = 10, r = (size - stroke) / 2, c = size / 2;
+            if (fraction <= 0)
+            {
+                FocusArc.Data = null;
                 return;
             }
-            var left = (int)Math.Ceiling((until - DateTime.Now).TotalMinutes);
-            FocusText.Text = $"Фокус: залишилось {Format(left)} (до {until:HH:mm})";
-            FocusText.Visibility = Visibility.Visible;
-        }
-
-        private async Task LoadUsageAsync()
-        {
-            var stats = await App.Services.GetRequiredService<IAppUsageStatService>().GetStatsForTodayAsync();
-            var programs = (await App.Services.GetRequiredService<IProgramService>().GetAllAsync())
-                .GroupBy(p => p.Identifier).ToDictionary(g => g.Key, g => g.First());
-
-            double total = 0, prod = 0, neu = 0, unprod = 0;
-            foreach (var g in stats.GroupBy(s => s.AppName))
+            if (fraction >= 0.9999)
             {
-                var minutes = TimeSpan.FromTicks(g.Sum(s => s.TotalTime.Ticks)).TotalMinutes;
-                if (minutes < 1) continue;
-                total += minutes;
-                switch (programs.GetValueOrDefault(g.Key)?.Category)
-                {
-                    case "Продуктивні": prod += minutes; break;
-                    case "Суміжні": neu += minutes; break;
-                    case "Непродуктивні": unprod += minutes; break;
-                }
-            }
-
-            TotalText.Text = Format((int)Math.Round(total));
-            ProdPercentText.Text = total > 0 ? $"{Math.Round(prod * 100 / total)}%" : "—";
-            ProdPercentText.ToolTip = "Частка продуктивного часу";
-
-            var any = prod + neu + unprod > 0;
-            ProdCol.Width = new GridLength(any ? prod : 1, GridUnitType.Star);
-            NeuCol.Width = new GridLength(any ? neu : 1, GridUnitType.Star);
-            UnprodCol.Width = new GridLength(any ? unprod : 1, GridUnitType.Star);
-            BalanceBar.Opacity = any ? 1 : 0.25;
-        }
-
-        // Ліміт «хв на день», до якого залишилось найменше (рахується від пробудження, всі пристрої)
-        private async Task LoadNearestLimitAsync()
-        {
-            var restrictions = await App.Services.GetRequiredService<IRestrictionService>().GetAllAsync();
-            var evaluator = App.Services.GetRequiredService<IRestrictionEvaluator>();
-
-            var nearest = await Task.Run(() => restrictions
-                .SelectMany(r => r.Rules
-                    .Where(rule => rule.RuleType == "max_total_seconds")
-                    .Select(rule => (Restriction: r, Max: int.TryParse(rule.Value, out var m) ? m : -1)))
-                .Where(x => x.Max > 0)
-                .Select(x =>
-                {
-                    var targets = x.Restriction.Targets
-                        .Where(t => !string.IsNullOrWhiteSpace(t.Program?.Identifier))
-                        .ToList();
-                    if (targets.Count == 0) return null;
-                    var used = evaluator.GetUsedMinutesToday(targets.Select(t => t.Program!.Identifier));
-                    var name = targets[0].Program!.Title + (targets.Count > 1 ? $" +{targets.Count - 1}" : "");
-                    return new { Name = name, Left = x.Max - used };
-                })
-                .Where(x => x != null)
-                .OrderBy(x => x!.Left)
-                .FirstOrDefault());
-
-            if (nearest == null)
-            {
-                LimitText.Visibility = Visibility.Collapsed;
+                FocusArc.Data = new EllipseGeometry(new Point(c, c), r, r);
                 return;
             }
-
-            var left = (int)Math.Floor(nearest.Left);
-            LimitText.Text = left > 0 ? $"Ліміт {nearest.Name}: залишилось {Format(left)}" : $"Ліміт {nearest.Name} вичерпано";
-            LimitText.Foreground = (System.Windows.Media.Brush)FindResource(left > 10 ? "TextBrush" : "DangerBrush");
-            LimitText.Visibility = Visibility.Visible;
+            var angle = fraction * 2 * Math.PI;
+            var end = new Point(c + r * Math.Sin(angle), c - r * Math.Cos(angle));
+            var figure = new PathFigure { StartPoint = new Point(c, c - r) };
+            figure.Segments.Add(new ArcSegment(end, new Size(r, r), 0, fraction > 0.5, SweepDirection.Clockwise, true));
+            FocusArc.Data = new PathGeometry(new[] { figure });
         }
 
-        private static string Format(int minutes) =>
-            minutes >= 60 ? $"{minutes / 60} год {minutes % 60:00} хв" : $"{Math.Max(minutes, 0)} хв";
+        private void FillBar(Grid bar)
+        {
+            bar.Children.Clear();
+            bar.ColumnDefinitions.Clear();
+            var parts = new[]
+            {
+                (_data.ProductiveMinutes, "SuccessBrush"),
+                (_data.NeutralMinutes, "NeutralBrush"),
+                (_data.UnproductiveMinutes, "DangerBrush"),
+            };
+            var any = parts.Sum(p => p.Item1) > 0;
+            for (var i = 0; i < parts.Length; i++)
+            {
+                bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(any ? parts[i].Item1 : 1, GridUnitType.Star) });
+                var cell = new Border
+                {
+                    Background = Res(parts[i].Item2),
+                    CornerRadius = new CornerRadius(i == 0 ? 3 : 0, i == 2 ? 3 : 0, i == 2 ? 3 : 0, i == 0 ? 3 : 0),
+                    Margin = new Thickness(i == 0 ? 0 : 1, 0, i == 2 ? 0 : 1, 0),
+                };
+                Grid.SetColumn(cell, i);
+                bar.Children.Add(cell);
+            }
+            bar.Opacity = any ? 1 : 0.25;
+        }
+
+        private static string LimitText(WidgetLimit limit)
+        {
+            var left = (int)Math.Floor(limit.LeftMinutes);
+            return left > 0 ? $"Ліміт {limit.Name}: залишилось {Format(left)}" : $"Ліміт {limit.Name} вичерпано";
+        }
+
+        private Brush Res(string key) => (Brush)FindResource(key);
+
+        private Brush CategoryBrush(string? category) => Res(category switch
+        {
+            "Продуктивні" => "SuccessBrush",
+            "Суміжні" => "NeutralBrush",
+            "Непродуктивні" => "DangerBrush",
+            _ => "MutedTextBrush",
+        });
+
+        private static string Format(double minutes)
+        {
+            var m = (int)Math.Round(Math.Max(minutes, 0));
+            return m >= 60 ? $"{m / 60} год {m % 60:00} хв" : $"{m} хв";
+        }
+
+        private static string Short(double minutes)
+        {
+            var m = (int)Math.Round(Math.Max(minutes, 0));
+            return $"{m / 60}:{m % 60:00}";
+        }
 
         // Збережене місце, якщо воно ще на якомусь екрані; інакше правий нижній кут
         private void PlaceOnScreen()
@@ -177,13 +291,14 @@ namespace FocusTracker.App.Views
             }
 
             var area = SystemParameters.WorkArea;
-            Left = area.Right - Width - 24;
+            Left = area.Right - Math.Max(ActualWidth, 270) - 24;
             Top = area.Bottom - Math.Max(ActualHeight, 150) - 24;
         }
 
         private void Window_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
         {
             if (e.ClickCount > 1 || e.ButtonState != MouseButtonState.Pressed) return;
+            if (IsInsideButton(e.OriginalSource as DependencyObject)) return;
             DragMove();
             // DragMove повертається, коли кнопку відпустили — запам'ятовуємо нове місце
             var (left, top) = (Left, Top);
@@ -202,9 +317,34 @@ namespace FocusTracker.App.Views
             }
         }
 
-        private void Window_MouseDoubleClick(object sender, MouseButtonEventArgs e) => OpenRequested?.Invoke();
+        private static bool IsInsideButton(DependencyObject? element)
+        {
+            while (element != null)
+            {
+                if (element is Button) return true;
+                element = element is Visual ? VisualTreeHelper.GetParent(element) : LogicalTreeHelper.GetParent(element);
+            }
+            return false;
+        }
+
+        private void Window_MouseDoubleClick(object sender, MouseButtonEventArgs e)
+        {
+            if (!IsInsideButton(e.OriginalSource as DependencyObject)) OpenRequested?.Invoke();
+        }
 
         private void Open_Click(object sender, RoutedEventArgs e) => OpenRequested?.Invoke();
+
+        private void AskFocus_Click(object sender, RoutedEventArgs e)
+        {
+            OpenRequested?.Invoke();
+            (Application.Current.MainWindow as MainWindow)?.OpenCoachWith("Постав мені фокус-режим на 1 годину: ");
+        }
+
+        private void Style_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is MenuItem { Tag: string style })
+                _settings.Update(s => s.WidgetStyle = style);
+        }
 
         private void Topmost_Click(object sender, RoutedEventArgs e)
         {

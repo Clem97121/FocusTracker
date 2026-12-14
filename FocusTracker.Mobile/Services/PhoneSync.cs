@@ -137,7 +137,7 @@ public class PhoneSync
         {
             System.Diagnostics.Debug.WriteLine($"Widget: {ex}");
         }
-        FocusWidget.UpdateAll(context);
+        HomeWidgets.UpdateAll(context);
     }
 
     public static long? StepsToday =>
