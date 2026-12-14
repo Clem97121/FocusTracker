@@ -2,6 +2,7 @@ using Android;
 using Android.Content;
 using Android.Content.PM;
 using Android.Locations;
+using Location = Android.Locations.Location;
 using Android.OS;
 using Android.Runtime;
 using Java.Util.Concurrent;
