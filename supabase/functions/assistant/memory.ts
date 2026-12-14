@@ -46,6 +46,7 @@ export async function ensureMemorySchema(sql: Sql) {
     alter table public.ft_assistant_state add column if not exists rules_pending jsonb;
     alter table public.ft_assistant_state add column if not exists rules_pending_since date;
     alter table public.ft_assistant_state add column if not exists goals_reconciled text;
+    alter table public.ft_assistant_state add column if not exists review_requested date;
     alter table public.ft_assistant_messages drop constraint if exists ft_assistant_messages_kind_check;
     alter table public.ft_assistant_messages add constraint ft_assistant_messages_kind_check
       check (kind in ('chat', 'nudge', 'ask', 'plan', 'focus', 'review', 'event'));

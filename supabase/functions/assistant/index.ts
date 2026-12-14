@@ -1,7 +1,7 @@
 // Хмарний «мозок» асистента FocusTracker (Supabase Edge Function, Deno).
 //
 // Будять її сама база (розклад і тригер застосунок налаштовує сам):
-//   {"reason":"tick"} — pg_cron раз на 5 хвилин: ранковий план, перевірки, вечірній підсумок;
+//   {"reason":"tick"} — pg_cron раз на 5 хвилин: план після пробудження, перевірки, підсумок перед сном;
 //   {"reason":"chat"} — тригер на нове повідомлення користувача в ft_assistant_messages.
 // Виклик без правильного заголовка x-ft-secret (ft_assistant_state.cron_secret) відхиляється.
 //
@@ -30,7 +30,7 @@ import { describeRestrictions, entityTools, executeEntityTool } from "./entities
 import { classifyDue, classifyNewPrograms, ensureProgramsSchema, executeProgramTool, programTools } from "./programs.ts";
 import { describeReceipts, executeReceiptTool, receiptTools } from "./receipts.ts";
 import { bodyTools, describeBody, ensureBodySchema, executeBodyTool } from "./body.ts";
-import { type UserDay, userDay } from "./day.ts";
+import { localAt, localParts, typicalBedtime, type UserDay, userDay } from "./day.ts";
 import { indexMemory } from "./semantic.ts";
 import { cleanupPlaces, describePlaces, executePlaceTool, placeTools } from "./places.ts";
 import { describeScreens, describeScreensRecent, ensureScreensSchema } from "./screens.ts";
@@ -47,6 +47,12 @@ const MAX_TOOL_ROUNDS = 6;
 const MAX_IMAGES_IN_CHAT = 2;
 // Поза продуктивними годинами перевіряємо лише правила і рідше
 const OFF_HOURS_CHECK_MINUTES = 30;
+// Вечірній підсумок — за стільки хвилин до звичного часу сну (медіана за ~2 тижні, див. typicalBedtime)
+const REVIEW_BEFORE_BED_MINUTES = 45;
+// Якщо звичного часу сну ще не видно — вважаємо, що лягає о 01:00
+const DEFAULT_BEDTIME_MINUTE = 1440 + 60;
+// Підсумок не раніше, ніж через стільки годин після пробудження
+const MIN_DAY_HOURS_FOR_REVIEW = 6;
 
 const sql = postgres(Deno.env.get("SUPABASE_DB_URL")!, { max: 3, prepare: false });
 const anthropic = new Anthropic(); // ключ — з ANTHROPIC_API_KEY
@@ -183,7 +189,8 @@ async function tick(): Promise<string> {
     const now = new Date();
     const local = zoned(now, settings.timeZone);
     // День користувача — від пробудження (див. day.ts)
-    const today = (await userDay(sql, settings.timeZone)).day;
+    const day = await userDay(sql, settings.timeZone, 14);
+    const today = day.day;
     // Цифри завершених днів для довгострокової пам'яті: лише SQL, раз на годину (history.ts)
     await refreshDays(sql, settings.timeZone, today);
     // Вектори для пошуку за змістом (semantic.ts); збій ембедінгів не повинен зупиняти Коуча
@@ -195,7 +202,7 @@ async function tick(): Promise<string> {
     const [state] = await sql`
       select plan_date::text as plan_date, review_date::text as review_date, last_check_at,
              consolidated_date is null or consolidated_date <= ${today}::date - 7 as consolidate_due,
-             goals_reconciled
+             goals_reconciled, review_requested::text as review_requested
       from public.ft_assistant_state where id = 1`;
     const active = await activeDevice();
 
@@ -208,8 +215,10 @@ async function tick(): Promise<string> {
       return "reconcile";
     }
 
-    // Як і локальний асистент: план і перевірки — лише коли користувач за комп'ютером
-    if (productive && active && state.plan_date !== today) {
+    // План — одразу після пробудження (day.ts бачить кінець нічної перерви). Якщо сну не видно
+    // (день почався «за замовчуванням» о FALLBACK_HOUR) — як раніше: у продуктивні години за комп'ютером.
+    const awake = day.source !== "fallback";
+    if (state.plan_date !== today && state.review_date !== today && (awake || (productive && active))) {
       await sql`update public.ft_assistant_state set plan_date = ${today}::date, last_check_at = now() where id = 1`;
       await run("plan", settings, active);
       return "plan";
@@ -219,7 +228,10 @@ async function tick(): Promise<string> {
     // ні нагадувань, ні ескалації, ні примусового фокусу (escalation.ts, measureWaiting)
     const checkDue = active && rulesOrProductive(productive, settings) &&
       sinceCheck >= (productive ? settings.checkMinutes : Math.max(settings.checkMinutes, OFF_HOURS_CHECK_MINUTES)) - 1;
-    const reviewDue = !productive && local.hour >= settings.toHour && state.plan_date === today && state.review_date !== today;
+    // Підсумок — перед звичним часом сну (він лягає після півночі, тож не фіксована година) або одразу,
+    // коли він сам попрощався на ніч (інструмент good_night у чаті)
+    const reviewDue = state.review_date !== today &&
+      (state.review_requested === today || reviewTimeReached(day, now, settings.timeZone));
     if (checkDue && !reviewDue) {
       const waiting = await measureWaiting(sql);
       if (waiting.waiting) {
@@ -233,7 +245,7 @@ async function tick(): Promise<string> {
       await run("check", settings, active);
       return "check";
     }
-    if (!productive && local.hour >= settings.toHour && state.plan_date === today && state.review_date !== today) {
+    if (reviewDue) {
       await sql`update public.ft_assistant_state set review_date = ${today}::date where id = 1`;
       await run("review", settings, active);
       return "review";
@@ -269,6 +281,16 @@ async function tick(): Promise<string> {
   return String(outcome);
 }
 
+function reviewTimeReached(day: UserDay, now: Date, tz: string): boolean {
+  const bed = typicalBedtime(day) ?? DEFAULT_BEDTIME_MINUTE;
+  const startMinute = Number(day.start.slice(11, 13)) * 60 + Number(day.start.slice(14, 16));
+  const at = [
+    localAt(day.day, bed - REVIEW_BEFORE_BED_MINUTES),
+    localAt(day.start.slice(0, 10), startMinute + MIN_DAY_HOURS_FOR_REVIEW * 60),
+  ].sort().at(-1)!;
+  return localParts(now, tz).iso >= at;
+}
+
 function rulesOrProductive(productive: boolean, s: Settings): boolean {
   return productive || !!s.rules.trim();
 }
@@ -291,8 +313,16 @@ async function answerPendingChat() {
   try {
     const settings = await loadSettings();
     if (!settings?.enabled) throw new Error("Асистент у хмарі вимкнений у налаштуваннях застосунку.");
-    await run("chat", settings, await activeDevice(), event);
+    const active = await activeDevice();
+    await run("chat", settings, active, event);
     await sql`update public.ft_assistant_messages set status = 'done', error = null where id in ${sql(ids)}`;
+    // Попрощався на ніч — вечірній підсумок одразу, а не за розкладом
+    const today = (await userDay(sql, settings.timeZone)).day;
+    const [goodNight] = await sql`
+      update public.ft_assistant_state set review_date = ${today}::date
+      where id = 1 and review_requested = ${today}::date and review_date is distinct from ${today}::date
+      returning id`;
+    if (goodNight) await run("review", settings, active).catch(logError);
   } catch (e) {
     await logError(e);
     await sql`update public.ft_assistant_messages set status = 'error', error = ${errorText(e)} where id in ${sql(ids)}`;
@@ -411,8 +441,16 @@ ${memory}`;
 const TASKS: Record<Exclude<Kind, "chat">, string> = {
   consolidate: CONSOLIDATE_TASK,
   reconcile: RECONCILE_TASK,
-  plan: "Почалися продуктивні години. Коротко привітайся і запропонуй план на сьогодні: 2–4 конкретні кроки під цілі з урахуванням задач. Надішли його через send_message з kind = plan.",
-  review: "Продуктивні години закінчились. Чесно й коротко підсумуй день: що зроблено для цілей, що ні, і одна порада на завтра. Надішли через send_message з kind = review. Потім запиши день у щоденник через write_journal (з урахуванням сьогоднішнього чату, а також сну й їжі, якщо про них щось відомо) і, якщо дізнався щось довгострокове, збережи через remember.",
+  plan: "Він щойно прокинувся (або почався його день). Склади ранковий план і надішли ОДНИМ send_message з kind = plan " +
+    "(прийде push на телефон, тож коротко: до ~600 символів). Формат: одне речення привітання з тим, як він спав " +
+    "(тривалість і час, якщо відомо); 2–4 конкретні кроки на сьогодні під чинні цілі з урахуванням відкритих задач " +
+    "і того, як пройшов учора (щоденник, «Останні 7 днів»: що не встиг, скільки було непродуктивного часу); " +
+    "за потреби одне застереження (мало сну — легший старт, учора переграв — коли гра). Без загальних порад і мотиваційних фраз.",
+  review: "Кінець його дня: він скоро лягає спати (або вже попрощався). Надішли ОДИН вечірній підсумок через send_message з kind = review " +
+    "(push на телефон, до ~700 символів, без вступу). Що включити, лише те, що відомо з контексту: що зроблено для цілей і з ранкового плану, а що ні; " +
+    "продуктивний / непродуктивний час і головні програми; сон минулої ночі; їжа (ккал, якщо записано); кроки; де був (місця). " +
+    "Наприкінці — одна конкретна порада на завтра. Потім запиши цей день у щоденник через write_journal (детальніше, з урахуванням " +
+    "сьогоднішнього чату; це той самий підсумок, окремого щоденникового повідомлення не треба) і, якщо дізнався щось довгострокове, збережи через remember.",
   check: "Оціни, що відбувається, і виріши, чи потрібно втрутитися зараз. Якщо ні — не викликай жодного інструмента.",
   offhours: "Зараз особистий час поза продуктивними годинами. Відпочинок — нормально, тож не нагадуй про цілі й план. " +
     "Перевір лише одне: чи не порушує він зараз своє правило (див. «Правила користувача» і скільки продуктивного часу вже є сьогодні). " +
@@ -492,6 +530,13 @@ function tools(kind: Kind, s: Settings): BetaTool[] {
   return list;
 }
 
+const goodNightTool: BetaTool = {
+  name: "good_night",
+  description: "Користувач прощається на ніч / іде спати. Виклич — і одразу після твоєї відповіді він отримає вечірній підсумок дня " +
+    "(якщо сьогодні його ще не було), тож у відповіді підсумок не пиши, лише коротко побажай доброї ночі.",
+  input_schema: { type: "object", properties: {}, additionalProperties: false },
+};
+
 const endFocusTool: BetaTool = {
   name: "end_focus",
   description: "Зняти фокус-режим на всіх пристроях — лише коли користувач попросив і причина справді важлива.",
@@ -562,7 +607,7 @@ async function run(kind: Kind, s: Settings, active: Presence | null, event = fal
   const target = (kind === "check" || kind === "offhours") && !ignoredMuch ? active?.device_id ?? null : null;
   let focusStarted = false;
   const toolList = tools(kind, s);
-  if (kind === "chat") toolList.push(endFocusTool);
+  if (kind === "chat") toolList.push(endFocusTool, goodNightTool);
   const texts: string[] = [];
 
   for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
@@ -697,6 +742,11 @@ async function executeTool(
     }
     case "add_task":
       return await addTask(input);
+    case "good_night": {
+      await sql`update public.ft_assistant_state set review_requested = ${today}::date where id = 1`;
+      const [state] = await sql`select review_date::text as review_date from public.ft_assistant_state where id = 1`;
+      return state?.review_date === today ? "Підсумок дня сьогодні вже був — просто побажай доброї ночі." : "Підсумок дня прийде одразу після твоєї відповіді.";
+    }
     case "end_focus": {
       const [focus] = await sql`
         update public.ft_focus set until = null, apps = '{}', updated_at = now()
