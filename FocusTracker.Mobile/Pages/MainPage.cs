@@ -19,6 +19,7 @@ public class MainPage : ContentPage
     private readonly Button _permission = new() { Text = "Дати доступ до історії використання" };
     private readonly Button _sync = new() { Text = "Синхронізувати зараз" };
     private readonly Button _blocker = new() { Text = "Дозволити згортати програми у фокус-режимі" };
+    private readonly Button _health = new() { Text = "Кроки й сон для Коуча (Health Connect)" };
     private readonly Label _focus = new() { TextColor = Color.FromArgb("#6EA8FE"), FontAttributes = FontAttributes.Bold };
     private readonly Entry _deviceName = new() { Placeholder = "Назва пристрою" };
     private readonly Label _total = new() { FontSize = 28, FontAttributes = FontAttributes.Bold };
@@ -40,6 +41,16 @@ public class MainPage : ContentPage
         _deviceName.Unfocused += (_, _) => _account.DeviceName = _deviceName.Text;
 
         _permission.Clicked += (_, _) => UsageCollector.RequestPermission(Platform.CurrentActivity!);
+        _health.Clicked += async (_, _) =>
+        {
+            await DisplayAlertAsync("Кроки й сон",
+                "FocusTracker лише читатиме з Health Connect кроки й сон, щоб Коуч їх бачив. Кроки телефон рахує сам, " +
+                "годинник не потрібен. Сон з'явиться, лише якщо його записує інша програма (напр. Samsung Health).",
+                "Далі");
+            if (Preferences.Get("health.asked", false)) HealthData.OpenSettings(Platform.AppContext);
+            else HealthData.RequestPermissions(Platform.CurrentActivity!);
+            Preferences.Set("health.asked", true);
+        };
         _sync.Clicked += async (_, _) => await SyncAndLoadAsync();
         _refresh.Command = new Command(async () => await SyncAndLoadAsync());
         _update.Clicked += async (_, _) => await InstallUpdateAsync();
@@ -55,6 +66,7 @@ public class MainPage : ContentPage
 
         ToolbarItems.Add(new ToolbarItem("Коуч", null, async () => await Navigation.PushAsync(new ChatPage())));
         MainActivity.OpenChat += () => MainThread.BeginInvokeOnMainThread(OpenChatIfRequested);
+        MainActivity.PermissionsChanged += () => MainThread.BeginInvokeOnMainThread(async () => await SyncAndLoadAsync());
 
         ToolbarItems.Add(new ToolbarItem("Вийти", null, () =>
         {
@@ -78,7 +90,7 @@ public class MainPage : ContentPage
                     CardOf(new Label { Text = "Найбільше часу", FontSize = 15, FontAttributes = FontAttributes.Bold }, _apps),
                     CardOf(
                         new Label { Text = "Телефон", FontSize = 15, FontAttributes = FontAttributes.Bold },
-                        _status, _permission, _blocker, _sync,
+                        _status, _permission, _blocker, _health, _sync,
                         new Label { Text = "Назва цього телефону", TextColor = Muted, FontSize = 13 }, _deviceName),
                 }
             }
@@ -156,6 +168,7 @@ public class MainPage : ContentPage
         var hasPermission = UsageCollector.HasPermission(Platform.AppContext);
         _permission.IsVisible = !hasPermission;
         _blocker.IsVisible = !FocusGuardService.CanMinimize(Platform.AppContext);
+        _health.IsVisible = HealthData.IsSupported && !HealthData.HasStepsPermission(Platform.AppContext);
         try
         {
             if (hasPermission)
@@ -178,10 +191,17 @@ public class MainPage : ContentPage
             : "";
         _focusCard.IsVisible = FocusState.IsActive;
         _status.Text = hasPermission
-            ? $"Синхронізовано о {PhoneSync.LastSyncAt:HH:mm}. Далі — автоматично кожні 15 хвилин."
+            ? $"Синхронізовано о {PhoneSync.LastSyncAt:HH:mm}. Далі — автоматично кожні 15 хвилин." + HealthLine()
             : "Щоб рахувати час на телефоні, дайте FocusTracker доступ до історії використання.";
         _refresh.IsRefreshing = false;
         _sync.IsEnabled = true;
+    }
+
+    private static string HealthLine()
+    {
+        if (!HealthData.HasStepsPermission(Platform.AppContext)) return "";
+        if (PhoneSync.HealthError is { } error) return $"\nHealth Connect: {error}";
+        return PhoneSync.StepsToday is { } steps ? $"\nКроків сьогодні: {steps:N0}" : "";
     }
 
     private async Task LoadTodayAsync()

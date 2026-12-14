@@ -93,6 +93,7 @@ public class PhoneSync
                 _account.ForgetPreviousDeviceId();
             }
 
+            await SyncHealthAsync(api, token, device, context);
             await FocusState.RefreshAsync(_account);
             await ReportDisabledBlockerAsync(api, token, device, context);
             await UploadIconsAsync(api, token, snapshot, context);
@@ -120,6 +121,62 @@ public class PhoneSync
         finally
         {
             Gate.Release();
+        }
+    }
+
+    public static long? StepsToday =>
+        Preferences.Get("health.steps_date", "") == DateTime.Today.ToString("yyyy-MM-dd") ? Preferences.Get("health.steps", 0L) : null;
+
+    public static string? HealthError
+    {
+        get => Preferences.Get("health.error", null as string);
+        private set => Preferences.Set("health.error", value);
+    }
+
+    // Кроки й сон із Health Connect — для Коуча. Помилка тут не зупиняє решту синхронізації:
+    // напр. Android 14 не дає читати у фоні, тоді дані підуть, коли застосунок відкриють.
+    private static async Task SyncHealthAsync(SupabaseApi api, string token, Guid device, global::Android.Content.Context context)
+    {
+        if (!HealthData.HasStepsPermission(context) && !HealthData.HasSleepPermission(context)) return;
+        try
+        {
+            var updatedAt = DateTime.UtcNow;
+            var today = DateOnly.FromDateTime(DateTime.Today);
+            var steps = await HealthData.ReadStepsAsync(context, today.AddDays(-6), today);
+            if (steps.Count > 0)
+            {
+                await api.UpsertAsync("ft_health_steps", "device_id,date", steps.Select(s => new
+                {
+                    device_id = device,
+                    date = s.Date.ToString("yyyy-MM-dd"),
+                    steps = s.Steps,
+                    updated_at = updatedAt,
+                }).ToList(), token);
+                var todaySteps = steps.FirstOrDefault(s => s.Date == today)?.Steps ?? 0;
+                Preferences.Set("health.steps", todaySteps);
+                Preferences.Set("health.steps_date", today.ToString("yyyy-MM-dd"));
+            }
+
+            var sleep = await HealthData.ReadSleepAsync(context, updatedAt.AddDays(-4), updatedAt);
+            if (sleep.Count > 0)
+            {
+                await api.UpsertAsync("ft_health_sleep", "device_id,start_at", sleep.Select(s => new
+                {
+                    device_id = device,
+                    start_at = s.StartUtc,
+                    end_at = s.EndUtc,
+                    asleep_minutes = s.AsleepMinutes,
+                    source = s.Source,
+                    title = s.Title,
+                    updated_at = updatedAt,
+                }).ToList(), token);
+            }
+            HealthError = null;
+        }
+        catch (Exception ex)
+        {
+            HealthError = ex.Message;
+            System.Diagnostics.Debug.WriteLine($"Health Connect: {ex}");
         }
     }
 

@@ -1,7 +1,8 @@
 // День користувача починається, коли він прокинувся, а не опівночі й не о фіксованій годині.
 // Він грає до 1–3 ночі й прокидається після обіду: нічна гра — це ще вчорашній день.
 //
-// Пробудження дня D: час пробудження зі слів користувача (ft_sleep, log_sleep), інакше — кінець
+// Пробудження дня D: час пробудження зі слів користувача (ft_sleep, log_sleep), інакше — кінець сесії сну
+// з Health Connect телефона (ft_health_sleep), інакше — кінець
 // найдовшої перерви без активності на всіх пристроях (estimateSleep з body.ts), якщо вона закінчилась уже
 // в день D. Доки пробудження не видно (ще спить або ще не лягав), триває попередній день. Якщо сну не видно
 // зовсім (не спав або немає даних) — новий день починається о FALLBACK_HOUR.
@@ -9,7 +10,7 @@
 // Час тут — локальний рядок «YYYY-MM-DDTHH:MM»: такі рядки порівнюються як текст.
 
 import type postgres from "npm:postgres@3.4.9";
-import { addDays, estimateSleep } from "./body.ts";
+import { addDays, estimateSleep, loadPhoneSleep } from "./body.ts";
 
 type Sql = ReturnType<typeof postgres>;
 
@@ -23,7 +24,7 @@ export interface UserDay {
   // Початок поточного дня, локальний час
   start: string;
   // Звідки взято початок
-  source: "logged" | "estimated" | "fallback";
+  source: "logged" | "phone" | "estimated" | "fallback";
   // Початки останніх днів (дата → початок), щоб розкладати минулі дані по днях
   starts: Map<string, string>;
   // До якого дня користувача належить локальний момент (null — раніше за відомі дні)
@@ -55,11 +56,15 @@ export async function userDay(sql: Sql, tz: string, history = 8, now = new Date(
     // ft_sleep ще не створена — лише оцінка
   }
 
+  const phone = await loadPhoneSleep(sql, tz, first, local.date);
+
   const wakeOf = (date: string): { at: string; source: UserDay["source"] } | null => {
     const user = logged.get(date);
     if (user) return { at: user, source: "logged" };
+    const fromPhone = phone.get(date);
+    if (fromPhone && fromPhone.wake >= `${date}T${clock(MIN_WAKE_MINUTE)}`) return { at: fromPhone.wake, source: "phone" };
     const sleep = estimateSleep(merged, date, { date: local.date, minute: local.minute });
-        if (!sleep || sleep.end < 1440 + MIN_WAKE_MINUTE) return null;
+    if (!sleep || sleep.end < 1440 + MIN_WAKE_MINUTE) return null;
     return { at: `${date}T${clock(sleep.end - 1440)}`, source: "estimated" };
   };
 

@@ -15,7 +15,7 @@ import type {
   BetaTool,
   MessageCreateParamsNonStreaming,
 } from "npm:@anthropic-ai/sdk@0.128.0/resources/beta/messages/messages";
-import { addDays, estimateSleep } from "./body.ts";
+import { addDays, estimateSleep, loadPhoneSleep } from "./body.ts";
 import { localParts, userDay } from "./day.ts";
 
 type Sql = ReturnType<typeof postgres>;
@@ -66,6 +66,7 @@ export async function ensureHistorySchema(sql: Sql) {
     );
     alter table public.ft_coach_days enable row level security;
     alter table public.ft_coach_summaries enable row level security;
+    alter table public.ft_coach_days add column if not exists steps integer;
     alter table public.ft_assistant_state add column if not exists history_refreshed_at timestamptz;
     alter table public.ft_assistant_state add column if not exists summary_tried_at timestamptz;
     do $$ begin
@@ -185,6 +186,18 @@ async function computeDays(sql: Sql, tz: string, dates: string[]) {
   const sleepLogged = await sql`
     select date::text as date, (extract(epoch from wake_at - bed_at) / 60)::int as minutes
     from public.ft_sleep where date between ${from}::date and ${to}::date`;
+  const phoneSleep = await loadPhoneSleep(sql, tz, from, to);
+  // Кроки — за календарний день (так їх рахує Health Connect)
+  const stepsByDay = new Map<string, number>();
+  try {
+    for (const r of await sql`
+      select date::text as date, max(steps)::int as steps from public.ft_health_steps
+      where date between ${from}::date and ${to}::date group by date`) {
+      stepsByDay.set(r.date as string, Number(r.steps));
+    }
+  } catch {
+    // таблиці ще немає
+  }
   const mealRows = await sql`
     select to_char(at at time zone ${tz}, 'YYYY-MM-DD"T"HH24:MI') as local, kcal
     from public.ft_meals
@@ -233,8 +246,10 @@ async function computeDays(sql: Sql, tz: string, dates: string[]) {
     }
 
     const logged = loggedByDay.get(date);
-    const estimated = logged === undefined ? estimateSleep(merged, date, FAR_FUTURE) : null;
-    const sleep = logged ?? (estimated ? estimated.end - estimated.start : null);
+    const phone = phoneSleep.get(date);
+    const estimated = logged === undefined && !phone ? estimateSleep(merged, date, FAR_FUTURE) : null;
+    const sleep = logged ?? (phone ? phone.asleep ?? phone.minutes : null) ?? (estimated ? estimated.end - estimated.start : null);
+    const steps = stepsByDay.get(date) ?? null;
     const meal = mealsByDay.get(date);
     const top = apps.slice(0, TOP_APPS_PER_DAY)
       .map((a) => ({ app: a.app, category: a.category, min: Math.round(a.seconds / 60) }))
@@ -242,14 +257,14 @@ async function computeDays(sql: Sql, tz: string, dates: string[]) {
 
     await sql`
       insert into public.ft_coach_days
-        (date, screen_min, productive_min, unproductive_min, neutral_min, sleep_min, sleep_logged, kcal, meals, top_apps, updated_at)
+        (date, screen_min, productive_min, unproductive_min, neutral_min, sleep_min, sleep_logged, kcal, meals, top_apps, steps, updated_at)
       values (${date}::date, ${screen}, ${productive}, ${unproductive}, ${neutral}, ${sleep}, ${logged !== undefined},
-              ${meal?.kcal ?? null}, ${meal?.n ?? 0}, ${sql.json(top)}, now())
+              ${meal?.kcal ?? null}, ${meal?.n ?? 0}, ${sql.json(top)}, ${steps}, now())
       on conflict (date) do update set
         screen_min = excluded.screen_min, productive_min = excluded.productive_min,
         unproductive_min = excluded.unproductive_min, neutral_min = excluded.neutral_min,
         sleep_min = excluded.sleep_min, sleep_logged = excluded.sleep_logged, kcal = excluded.kcal,
-        meals = excluded.meals, top_apps = excluded.top_apps, updated_at = now()`;
+        meals = excluded.meals, top_apps = excluded.top_apps, steps = excluded.steps, updated_at = now()`;
   }
 }
 
@@ -262,12 +277,13 @@ interface DayRow {
   unproductive_min: number;
   sleep_min: number | null;
   kcal: number | null;
+  steps: number | null;
 }
 
 export async function describeLongTerm(sql: Sql, today: string): Promise<string> {
   await ensureHistorySchema(sql);
   const days = (await sql`
-    select date::text as date, screen_min, productive_min, unproductive_min, sleep_min, kcal
+    select date::text as date, screen_min, productive_min, unproductive_min, sleep_min, kcal, steps
     from public.ft_coach_days where date < ${today}::date order by date`) as unknown as DayRow[];
 
   const out = ["## Довгострокова картина",
@@ -291,6 +307,7 @@ export async function describeLongTerm(sql: Sql, today: string): Promise<string>
     metric("продуктивне", (d) => d.productive_min, hm, active);
     metric("непродуктивне", (d) => d.unproductive_min, hm, active);
     metric("сон", (d) => d.sleep_min, hm, days);
+    metric("кроки (дні з даними)", (d) => d.steps, (n) => `${Math.round(n)}`, days);
     metric("їжа (дні з записами)", (d) => d.kcal, (n) => `${Math.round(n)} ккал`, days);
 
     // Розваги: що зросло чи впало за останні 30 днів порівняно з попередніми 30
