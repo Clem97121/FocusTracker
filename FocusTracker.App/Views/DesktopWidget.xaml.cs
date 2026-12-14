@@ -84,7 +84,7 @@ namespace FocusTracker.App.Views
                 return;
             }
             var left = (int)Math.Ceiling((until - DateTime.Now).TotalMinutes);
-            FocusText.Text = $"Фокус: ще {Format(left)} (до {until:HH:mm})";
+            FocusText.Text = $"Фокус: залишилось {Format(left)} (до {until:HH:mm})";
             FocusText.Visibility = Visibility.Visible;
         }
 
@@ -151,7 +151,7 @@ namespace FocusTracker.App.Views
             }
 
             var left = (int)Math.Floor(nearest.Left);
-            LimitText.Text = left > 0 ? $"{nearest.Name}: ще {Format(left)}" : $"{nearest.Name}: ліміт вичерпано";
+            LimitText.Text = left > 0 ? $"Ліміт {nearest.Name}: залишилось {Format(left)}" : $"Ліміт {nearest.Name} вичерпано";
             LimitText.Foreground = (System.Windows.Media.Brush)FindResource(left > 10 ? "TextBrush" : "DangerBrush");
             LimitText.Visibility = Visibility.Visible;
         }
