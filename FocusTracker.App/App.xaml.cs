@@ -30,6 +30,7 @@ namespace FocusTracker.App
 
         private ActiveWindowTracker _windowTracker;
         private System.Windows.Forms.NotifyIcon _notifyIcon;
+        private DesktopWidgetHost? _widgetHost;
         private bool _exitRequested;
         public bool IsExitRequested => _exitRequested;
 
@@ -284,6 +285,9 @@ namespace FocusTracker.App
             MainWindow = mainWindow;
             mainWindow.Show();
 
+            _widgetHost = new DesktopWidgetHost(Services.GetRequiredService<SettingsStore>(), ShowMainWindow);
+            mainWindow.Closed += (_, _) => _widgetHost.Stop();
+
             StartUpdateChecks(mainWindow);
             Services.GetRequiredService<CloudSyncRunner>().Start(_flushCts!.Token);
             StartJarvis();
@@ -473,6 +477,12 @@ namespace FocusTracker.App
                 Current.MainWindow.WindowState = WindowState.Normal;
             });
 
+            var widgetItem = new System.Windows.Forms.ToolStripMenuItem("Віджет на робочому столі");
+            widgetItem.Click += (s, e) => _widgetHost?.SetEnabled(!Services.GetRequiredService<SettingsStore>().Current.WidgetEnabled);
+            _notifyIcon.ContextMenuStrip.Items.Add(widgetItem);
+            _notifyIcon.ContextMenuStrip.Opening += (s, e) =>
+                widgetItem.Checked = Services.GetRequiredService<SettingsStore>().Current.WidgetEnabled;
+
             _notifyIcon.ContextMenuStrip.Items.Add("Вийти", null, (s, e) =>
             {
                 var focus = Services.GetRequiredService<FocusMode>();
@@ -499,6 +509,13 @@ namespace FocusTracker.App
                 Current.MainWindow.WindowState = WindowState.Normal;
                 Current.MainWindow.Activate();
             };
+        }
+
+        private void ShowMainWindow()
+        {
+            Current.MainWindow.Show();
+            Current.MainWindow.WindowState = WindowState.Normal;
+            Current.MainWindow.Activate();
         }
 
         protected override void OnExit(ExitEventArgs e)

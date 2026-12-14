@@ -42,6 +42,7 @@ namespace FocusTracker.App.Views
 
             LoadJarvisSettings();
             LoadScreenshotSettings();
+            LoadWidgetSettings();
             LoadOwner();
 
             _sync = App.Services.GetRequiredService<CloudSyncRunner>();
@@ -61,8 +62,13 @@ namespace FocusTracker.App.Views
             bridge.StatusChanged += extensionChanged;
             ShowExtensionStatus(bridge);
 
+            // Віджет вмикають і з трею чи його власного меню
+            Action<AppSettings> settingsChanged = _ => Dispatcher.BeginInvoke(new Action(LoadWidgetSettings));
+            _settings.Changed += settingsChanged;
+
             Unloaded += (_, _) =>
             {
+                _settings.Changed -= settingsChanged;
                 _sync.StatusChanged -= OnSyncStatusChanged;
                 cloud.SettingsPulled -= pulled;
                 bridge.StatusChanged -= extensionChanged;
@@ -308,6 +314,30 @@ namespace FocusTracker.App.Views
                 OwnerStatusText.Text = $"Не вдалося прив'язати: {ex.Message}";
             }
             BindOwnerButton.IsEnabled = true;
+        }
+
+        private void LoadWidgetSettings()
+        {
+            var s = _settings.Current;
+            WidgetEnabledBox.IsChecked = s.WidgetEnabled;
+            WidgetTopmostBox.IsChecked = s.WidgetTopmost;
+        }
+
+        private void Widget_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                _settings.Update(s =>
+                {
+                    s.WidgetEnabled = WidgetEnabledBox.IsChecked == true;
+                    s.WidgetTopmost = WidgetTopmostBox.IsChecked == true;
+                });
+            }
+            catch (Exception ex)
+            {
+                AppLog.Error("Не вдалося зберегти налаштування віджета", ex);
+                LoadWidgetSettings();
+            }
         }
 
         private void LoadScreenshotSettings()

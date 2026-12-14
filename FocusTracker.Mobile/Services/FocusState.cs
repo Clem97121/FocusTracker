@@ -54,5 +54,6 @@ public static class FocusState
         var apps = row.GetProperty("apps").EnumerateArray().Select(a => a.GetString() ?? "").Where(a => a.Length > 0);
         Set(until, row.GetProperty("reason").GetString() ?? "", apps);
         FocusGuardService.Sync(global::Android.App.Application.Context);
+        FocusWidget.UpdateAll(global::Android.App.Application.Context);
     }
 }
