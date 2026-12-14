@@ -11,7 +11,7 @@ public class MainPage : ContentPage
     private readonly Label _status = new() { TextColor = Colors.Gray };
     private readonly Button _permission = new() { Text = "Дати доступ до історії використання" };
     private readonly Button _sync = new() { Text = "Синхронізувати зараз" };
-    private readonly Button _blocker = new() { Text = "Увімкнути блокування у фокус-режимі" };
+    private readonly Button _blocker = new() { Text = "Дозволити згортати програми у фокус-режимі" };
     private readonly Label _focus = new() { TextColor = Color.FromArgb("#E0A040") };
     private readonly Entry _deviceName = new() { Placeholder = "Назва пристрою" };
     private readonly Label _total = new() { FontSize = 18, FontAttributes = FontAttributes.Bold };
@@ -32,11 +32,12 @@ public class MainPage : ContentPage
         _update.Clicked += async (_, _) => await InstallUpdateAsync();
         _blocker.Clicked += async (_, _) =>
         {
-            await DisplayAlertAsync("Блокування у фокус-режимі",
-                "У списку «Встановлені програми» відкрийте «FocusTracker: фокус-режим» і ввімкніть. " +
-                "Якщо Android пише «Обмежене налаштування»: Налаштування → Програми → FocusTracker → ⋮ → «Дозволити обмежені налаштування», і спробуйте ще раз.",
+            await DisplayAlertAsync("Згортання у фокус-режимі",
+                "Увімкніть для FocusTracker «Поверх інших програм». Це потрібно лише для того, щоб під час фокус-режиму " +
+                "повертати на робочий стіл із заблокованих програм; нічого поверх інших програм застосунок не показує. " +
+                "Без дозволу буде лише нагадування.",
                 "Відкрити налаштування");
-            FocusBlockerService.OpenSettings(Platform.AppContext);
+            FocusGuardService.RequestMinimizePermission(Platform.AppContext);
         };
 
         ToolbarItems.Add(new ToolbarItem("Коуч", null, async () => await Navigation.PushAsync(new ChatPage())));
@@ -135,7 +136,7 @@ public class MainPage : ContentPage
         _sync.IsEnabled = false;
         var hasPermission = UsageCollector.HasPermission(Platform.AppContext);
         _permission.IsVisible = !hasPermission;
-        _blocker.IsVisible = !FocusBlockerService.IsEnabled(Platform.AppContext);
+        _blocker.IsVisible = !FocusGuardService.CanMinimize(Platform.AppContext);
         try
         {
             if (hasPermission)

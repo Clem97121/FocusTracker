@@ -29,7 +29,11 @@ public class PhoneSync
             if (!_account.IsConfigured)
                 throw new SupabaseException("Спершу увійдіть.");
             if (!UsageCollector.HasPermission(context))
+            {
+                // Без доступу до історії фокус-режим на телефоні не працює — під час фокусу Коуч має знати
+                await ReportDisabledBlockerAsync(_account.Api(), await _account.GetAccessTokenAsync(), _account.DeviceId, context);
                 throw new SupabaseException("Немає доступу до історії використання.");
+            }
 
             // Абсолютні значення за вчора й сьогодні: повторна відправка нічого не подвоює
             var now = DateTime.Now;
@@ -140,10 +144,21 @@ public class PhoneSync
             await api.UpsertAsync("ft_program_icons", "identifier", icons, token, ignoreDuplicates: true);
     }
 
-    // Службу блокування вимкнули посеред фокус-режиму — Коуч дізнається одразу (раз на кожен фокус)
+    // Під час фокус-режиму забрали дозвіл, без якого телефон не блокує програми (доступ до історії
+    // використання, або «Поверх інших програм», якщо його вже давали) — Коуч дізнається одразу (раз на кожен фокус)
     private static async Task ReportDisabledBlockerAsync(SupabaseApi api, string token, Guid device, global::Android.Content.Context context)
     {
-        if (!FocusState.IsActive || FocusBlockerService.IsEnabled(context)) return;
+        var canMinimize = FocusGuardService.CanMinimize(context);
+        if (canMinimize) Preferences.Set("focus.minimize_granted", true);
+        if (!FocusState.IsActive) return;
+
+        string? what = !UsageCollector.HasPermission(context)
+            ? "доступ до історії використання"
+            : !canMinimize && Preferences.Get("focus.minimize_granted", false)
+                ? "дозвіл «Поверх інших програм» (згортання заблокованих програм)"
+                : null;
+        if (what == null) return;
+
         var key = FocusState.UntilUtc!.Value.Ticks;
         if (Preferences.Get("focus.blocker_off_reported", 0L) == key) return;
 
@@ -151,7 +166,7 @@ public class PhoneSync
         {
             role = "user",
             kind = "event",
-            text = "На телефоні вимкнено службу блокування FocusTracker під час фокус-режиму: заблоковані програми там знову відкриваються.",
+            text = $"На телефоні під час фокус-режиму забрано {what} у FocusTracker: заблоковані програми там знову відкриваються.",
             device_id = device,
             status = "pending",
         }, token);
