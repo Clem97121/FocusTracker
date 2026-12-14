@@ -51,7 +51,7 @@ namespace FocusTracker.App.ViewModels
             set { if (_search != value) { _search = value; OnPropertyChanged(); Apply(); } }
         }
 
-        private string _summary = "";
+        private string _summary = "Завантаження…";
         public string Summary
         {
             get => _summary;
@@ -68,17 +68,20 @@ namespace FocusTracker.App.ViewModels
         public async Task LoadProgramsAsync()
         {
             var programs = await _programService.GetAllAsync();
-            var today = (await _stats.GetStatsForTodayAsync())
-                .GroupBy(s => s.AppName)
-                .ToDictionary(g => g.Key, g => g.Sum(s => s.TotalTime.TotalMinutes));
-            var limits = LimitsByProgram(await _restrictions.GetAllAsync());
+            // Час за сьогодні тягнеться й з хмари — запускаємо паралельно й показуємо список, не чекаючи
+            var todayTask = _stats.GetStatsForTodayAsync();
+            var limitsTask = _restrictions.GetAllAsync();
 
             foreach (var program in programs)
             {
-                await _programService.UpdateDisplayNameAndIconIfNeededAsync(program);
                 var lastCategory = program.Category;
                 program.PropertyChanged += async (_, e) =>
                 {
+                    // Зберігаємо лише те, що змінює користувач на цій сторінці
+                    if (e.PropertyName is not (nameof(TrackedProgram.Category) or nameof(TrackedProgram.IsHidden)
+                        or nameof(TrackedProgram.IsTracked) or nameof(TrackedProgram.IgnoreIdle)))
+                        return;
+
                     if (e.PropertyName == nameof(TrackedProgram.Category))
                     {
                         // Коли рядок прибирається зі списку, ComboBox скидає прив'язане значення в null.
@@ -101,15 +104,58 @@ namespace FocusTracker.App.ViewModels
                 };
             }
 
-            _all = programs
-                .Select(p => new ProgramRow
-                {
-                    Program = p,
-                    TodayMinutes = today.GetValueOrDefault(p.Identifier),
-                    Limit = limits.TryGetValue(p.Id, out var l) ? string.Join(", ", l) : "—",
-                })
-                .ToList();
+            _all = programs.Select(p => new ProgramRow { Program = p }).ToList();
             Apply();
+
+            // Назви й іконки з exe — повільно (перебір процесів), тому у фоні й після показу списку
+            _ = FillDisplayInfoAsync(programs);
+
+            try
+            {
+                var today = (await todayTask)
+                    .GroupBy(s => s.AppName)
+                    .ToDictionary(g => g.Key, g => g.Sum(s => s.TotalTime.TotalMinutes));
+                var limits = LimitsByProgram(await limitsTask);
+                _all = programs
+                    .Select(p => new ProgramRow
+                    {
+                        Program = p,
+                        TodayMinutes = today.GetValueOrDefault(p.Identifier),
+                        Limit = limits.TryGetValue(p.Id, out var l) ? string.Join(", ", l) : "—",
+                    })
+                    .ToList();
+                Apply();
+            }
+            catch (Exception ex)
+            {
+                FocusTracker.App.Helpers.AppLog.Error("Застосунки: не вдалося завантажити час і обмеження", ex);
+            }
+        }
+
+        // Програми, для яких уже шукали exe в цьому запуску: сайти й завершені процеси не мають іконки,
+        // і шукати їх при кожному відкритті сторінки немає сенсу
+        private static readonly HashSet<string> DisplayInfoTried = new();
+
+        private async Task FillDisplayInfoAsync(List<TrackedProgram> programs)
+        {
+            List<TrackedProgram> missing;
+            lock (DisplayInfoTried)
+            {
+                missing = programs
+                    .Where(p => (string.IsNullOrWhiteSpace(p.DisplayName) || p.IconBytes == null)
+                                && DisplayInfoTried.Add(p.Identifier))
+                    .ToList();
+            }
+            if (missing.Count == 0) return;
+
+            await Task.Run(async () =>
+            {
+                foreach (var program in missing)
+                {
+                    try { await _programService.UpdateDisplayNameAndIconIfNeededAsync(program); }
+                    catch (Exception ex) { FocusTracker.App.Helpers.AppLog.Error($"Іконка для {program.Identifier}", ex); }
+                }
+            });
         }
 
         // Короткий опис правил обмежень для кожної програми
