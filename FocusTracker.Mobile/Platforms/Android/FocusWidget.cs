@@ -91,7 +91,7 @@ public class FocusWidget : AppWidgetProvider
         if (summary is { LimitName: { } name, LimitLeftMinutes: { } left } && summary.Date == DateTime.Today)
         {
             var minutes = (int)Math.Floor(left);
-            views.SetTextViewText(Resource.Id.widget_limit, minutes > 0 ? $"{name}: ще {Format(minutes)}" : $"{name}: ліміт вичерпано");
+            views.SetTextViewText(Resource.Id.widget_limit, minutes > 0 ? $"Ліміт {name}: залишилось {Format(minutes)}" : $"Ліміт {name} вичерпано");
             views.SetTextColor(Resource.Id.widget_limit, minutes > 10 ? AColor.White : Unproductive);
             views.SetViewVisibility(Resource.Id.widget_limit, global::Android.Views.ViewStates.Visible);
         }
