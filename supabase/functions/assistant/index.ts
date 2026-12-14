@@ -23,7 +23,7 @@ import postgres from "npm:postgres@3.4.9";
 import { createGemini, isGemini } from "./gemini.ts";
 import { pushMessage } from "./push.ts";
 import {
-  FORCED_FOCUS_MINUTES, FORCE_FOCUS_AFTER, PUSH_EVERYWHERE_AFTER, describeEscalation, measureEscalation, stillDistracted,
+  FORCED_FOCUS_MINUTES, FORCE_FOCUS_AFTER, PUSH_EVERYWHERE_AFTER, describeEscalation, measureEscalation, measureWaiting, stillDistracted,
 } from "./escalation.ts";
 import type { Escalation } from "./escalation.ts";
 import { describeRestrictions, entityTools, executeEntityTool } from "./entities.ts";
@@ -213,6 +213,19 @@ async function tick(): Promise<string> {
       return "plan";
     }
     const sinceCheck = state.last_check_at ? (now.getTime() - new Date(state.last_check_at).getTime()) / 60000 : Infinity;
+    // Грає, поки чекає на Claude чи деплой (або сам так сказав) — перевірку пропускаємо зовсім:
+    // ні нагадувань, ні ескалації, ні примусового фокусу (escalation.ts, measureWaiting)
+    const checkDue = active && rulesOrProductive(productive, settings) &&
+      sinceCheck >= (productive ? settings.checkMinutes : Math.max(settings.checkMinutes, OFF_HOURS_CHECK_MINUTES)) - 1;
+    const reviewDue = !productive && local.hour >= settings.toHour && state.plan_date === today && state.review_date !== today;
+    if (checkDue && !reviewDue) {
+      const waiting = await measureWaiting(sql);
+      if (waiting.waiting) {
+        await sql`update public.ft_assistant_state set last_check_at = now() where id = 1`;
+        console.log("перевірку пропущено:", waiting.reason);
+        return "waiting";
+      }
+    }
     if (productive && active && sinceCheck >= settings.checkMinutes - 1) {
       await sql`update public.ft_assistant_state set last_check_at = now() where id = 1`;
       await run("check", settings, active);
@@ -252,6 +265,10 @@ async function tick(): Promise<string> {
     return "idle";
   });
   return String(outcome);
+}
+
+function rulesOrProductive(productive: boolean, s: Settings): boolean {
+  return productive || !!s.rules.trim();
 }
 
 // ===================== chat =====================
