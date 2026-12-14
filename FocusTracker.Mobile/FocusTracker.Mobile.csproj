@@ -54,6 +54,11 @@
 		<PackageReference Include="Xamarin.Firebase.Messaging" Version="125.1.2" />
 	</ItemGroup>
 
+	<!-- Початок дня користувача (від пробудження) — той самий код, що на ПК -->
+	<ItemGroup>
+		<Compile Include="..\FocusTracker.Domain\UserDay.cs" Link="Shared\UserDay.cs" />
+	</ItemGroup>
+
 	<!-- Конфігурація Firebase для push. Файл не в репозиторії: локально лежить поруч із клоном,
 	     у релізній збірці його записує workflow із секрету GOOGLE_SERVICES_JSON -->
 	<ItemGroup Condition="Exists('../../google-services.json')">

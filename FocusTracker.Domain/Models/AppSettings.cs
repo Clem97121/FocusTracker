@@ -58,6 +58,16 @@ public class AppSettings
     // Слова через кому чи з нового рядка: програма чи заголовок вікна з ними не знімаються
     public string ScreenshotExcluded { get; set; } = ScreenshotPolicy.DefaultExcluded;
 
+    // === Віджет на робочому столі (лише цей пристрій)
+    public bool WidgetEnabled { get; set; }
+
+    // Поверх інших вікон чи звичайне вікно, яке перекривають інші програми
+    public bool WidgetTopmost { get; set; } = true;
+
+    // Де користувач залишив віджет; null — правий нижній кут екрана
+    public double? WidgetLeft { get; set; }
+    public double? WidgetTop { get; set; }
+
     public AppSettings Clone() => (AppSettings)MemberwiseClone();
 
     public AppSettings Normalized()

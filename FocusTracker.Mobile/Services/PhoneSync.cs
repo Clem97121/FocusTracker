@@ -96,6 +96,7 @@ public class PhoneSync
             await SyncHealthAsync(api, token, device, context);
             await SyncLocationAsync(api, token, device, context);
             await FocusState.RefreshAsync(_account);
+            await RefreshWidgetAsync(api, token, context);
             await ReportDisabledBlockerAsync(api, token, device, context);
             await UploadIconsAsync(api, token, snapshot, context);
             await PushService.UploadTokenAsync(api, token, device);
@@ -123,6 +124,20 @@ public class PhoneSync
         {
             Gate.Release();
         }
+    }
+
+    // Віджет на домашньому екрані: помилка тут не зупиняє решту синхронізації
+    private static async Task RefreshWidgetAsync(SupabaseApi api, string token, global::Android.Content.Context context)
+    {
+        try
+        {
+            await WidgetData.RefreshAsync(api, token);
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"Widget: {ex}");
+        }
+        FocusWidget.UpdateAll(context);
     }
 
     public static long? StepsToday =>

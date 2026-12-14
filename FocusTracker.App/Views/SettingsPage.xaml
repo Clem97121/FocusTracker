@@ -274,6 +274,30 @@
 
             <Border Style="{StaticResource CardStyle}" Margin="0 0 0 16">
                 <StackPanel>
+                <TextBlock Text="Віджет на робочому столі"
+                           FontSize="16"
+                           FontWeight="SemiBold"
+                           Foreground="White"
+                           Margin="0 0 0 8"/>
+
+                <TextBlock Foreground="{StaticResource MutedTextBrush}" FontSize="13" TextWrapping="Wrap" Margin="0 0 0 15"
+                           Text="Маленьке вікно з часом за комп'ютером, часткою продуктивного, фокус-режимом і найближчим лімітом. Перетягніть його мишею куди зручно, подвійний клік відкриває FocusTracker, правий клік — меню. Вмикається й у меню значка в треї."/>
+
+                <CheckBox x:Name="WidgetEnabledBox"
+                          Content="Показувати віджет"
+                          Style="{StaticResource LeftAlignedCheckBox}"
+                          Click="Widget_Click"
+                          Margin="0 0 0 10"/>
+
+                <CheckBox x:Name="WidgetTopmostBox"
+                          Content="Поверх інших вікон"
+                          Style="{StaticResource LeftAlignedCheckBox}"
+                          Click="Widget_Click"/>
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource CardStyle}" Margin="0 0 0 16">
+                <StackPanel>
                 <TextBlock Text="Оновлення"
                            FontSize="16"
                            FontWeight="SemiBold"

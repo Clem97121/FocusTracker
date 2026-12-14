@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Дані оновлює фонова синхронізація (раз на 15 хв); updatePeriodMillis — лише запасний варіант -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="180dp"
+    android:minHeight="110dp"
+    android:minResizeWidth="140dp"
+    android:minResizeHeight="90dp"
+    android:targetCellWidth="3"
+    android:targetCellHeight="2"
+    android:resizeMode="horizontal|vertical"
+    android:updatePeriodMillis="1800000"
+    android:initialLayout="@layout/focus_widget"
+    android:previewLayout="@layout/focus_widget"
+    android:description="@string/focus_widget_description"
+    android:widgetCategory="home_screen" />
