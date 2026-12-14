@@ -59,13 +59,13 @@
                     <DataTemplate>
                         <Border Margin="0 4"
                                 Padding="12 8"
-                                CornerRadius="10"
-                                MaxWidth="700"
+                                CornerRadius="12"
+                                MaxWidth="640"
                                 HorizontalAlignment="{Binding Alignment}"
                                 Background="{Binding Background}">
                             <StackPanel>
                                 <TextBlock Text="{Binding Header}" Foreground="{StaticResource MutedTextBrush}" FontSize="11" Margin="0 0 0 3"/>
-                                <TextBlock Text="{Binding Text}" Foreground="White" FontSize="14" TextWrapping="Wrap"/>
+                                <TextBlock Text="{Binding Text}" Foreground="White" FontSize="14" TextWrapping="Wrap" LineHeight="20"/>
                             </StackPanel>
                         </Border>
                     </DataTemplate>

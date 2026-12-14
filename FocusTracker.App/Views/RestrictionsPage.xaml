@@ -54,7 +54,7 @@
                         </ItemsControl.ItemsPanel>
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
-                                <Border Background="{StaticResource SecondAccentBrush}"
+                                <Border Background="{StaticResource CardBrush}"
                     CornerRadius="6"
                     Padding="6"
                     Margin="4"
@@ -167,7 +167,7 @@
 
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>
-                        <Border Background="{StaticResource SecondAccentBrush}" 
+                        <Border Background="{StaticResource CardBrush}" 
                     Padding="10" 
                     CornerRadius="10" 
                     Margin="10"
@@ -224,7 +224,7 @@
                                                             <TextBlock Text="{Binding Value}" Foreground="White"/>
                                                         </StackPanel>
                                                         <TextBlock Text="{Binding Path=., Converter={StaticResource RestrictionDescriptionConverter}}"
-                                                       Foreground="LightGray"
+                                                       Foreground="{StaticResource MutedTextBrush}"
                                                        FontSize="11"
                                                        Margin="0,2,0,0"/>
                                                     </StackPanel>
