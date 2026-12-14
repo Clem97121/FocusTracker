@@ -281,13 +281,25 @@
                            Margin="0 0 0 8"/>
 
                 <TextBlock Foreground="{StaticResource MutedTextBrush}" FontSize="13" TextWrapping="Wrap" Margin="0 0 0 15"
-                           Text="Маленьке вікно з часом за комп'ютером, часткою продуктивного, фокус-режимом і найближчим лімітом. Перетягніть його мишею куди зручно, подвійний клік відкриває FocusTracker, правий клік — меню. Вмикається й у меню значка в треї."/>
+                           Text="Маленьке вікно на робочому столі. Вигляди: компакт (час, % продуктивного, фокус, ліміт), фокус-таймер, план від Коуча (задачі дня), день цілком (сон, кроки, топ програм, ліміти) і смужка в один рядок. Перетягніть його мишею куди зручно, подвійний клік відкриває FocusTracker, правий клік — меню. Вмикається й у меню значка в треї."/>
 
                 <CheckBox x:Name="WidgetEnabledBox"
                           Content="Показувати віджет"
                           Style="{StaticResource LeftAlignedCheckBox}"
                           Click="Widget_Click"
                           Margin="0 0 0 10"/>
+
+                <StackPanel Orientation="Horizontal" Margin="0 0 0 10">
+                    <TextBlock Text="Вигляд" Foreground="White" VerticalAlignment="Center" Margin="0 0 10 0"/>
+                    <ComboBox x:Name="WidgetStyleBox" Width="200" Style="{StaticResource CustomComboBox}"
+                              SelectionChanged="WidgetStyle_Changed">
+                        <ComboBoxItem Content="Компакт" Tag="compact"/>
+                        <ComboBoxItem Content="Фокус-таймер" Tag="focus"/>
+                        <ComboBoxItem Content="План від Коуча" Tag="coach"/>
+                        <ComboBoxItem Content="День цілком" Tag="day"/>
+                        <ComboBoxItem Content="Смужка" Tag="strip"/>
+                    </ComboBox>
+                </StackPanel>
 
                 <CheckBox x:Name="WidgetTopmostBox"
                           Content="Поверх інших вікон"

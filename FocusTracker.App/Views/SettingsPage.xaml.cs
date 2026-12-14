@@ -8,6 +8,7 @@ using FocusTracker.Domain;
 using FocusTracker.Domain.Models;
 using Microsoft.Extensions.DependencyInjection;
 using System;
+using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -321,6 +322,26 @@ namespace FocusTracker.App.Views
             var s = _settings.Current;
             WidgetEnabledBox.IsChecked = s.WidgetEnabled;
             WidgetTopmostBox.IsChecked = s.WidgetTopmost;
+            _loadingWidget = true;
+            WidgetStyleBox.SelectedItem = WidgetStyleBox.Items.OfType<ComboBoxItem>()
+                .FirstOrDefault(i => (string)i.Tag == s.WidgetStyle) ?? WidgetStyleBox.Items[0];
+            _loadingWidget = false;
+        }
+
+        private bool _loadingWidget;
+
+        private void WidgetStyle_Changed(object sender, SelectionChangedEventArgs e)
+        {
+            if (_loadingWidget || _settings == null || WidgetStyleBox.SelectedItem is not ComboBoxItem { Tag: string style }) return;
+            if (style == _settings.Current.WidgetStyle) return;
+            try
+            {
+                _settings.Update(s => s.WidgetStyle = style);
+            }
+            catch (Exception ex)
+            {
+                AppLog.Error("Не вдалося зберегти вигляд віджета", ex);
+            }
         }
 
         private void Widget_Click(object sender, RoutedEventArgs e)

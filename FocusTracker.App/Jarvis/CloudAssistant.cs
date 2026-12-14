@@ -300,7 +300,7 @@ namespace FocusTracker.App.Jarvis
             if (focus.UntilUtc is { } until && until > DateTime.UtcNow && apps.Count > 0)
             {
                 if (_appliedFocusUpdatedAt == focus.UpdatedAtUtc) return;
-                _focus.Start(until - DateTime.UtcNow, apps, focus.Reason);
+                _focus.Start(until - DateTime.UtcNow, apps, focus.Reason, focus.UpdatedAtUtc.ToLocalTime());
                 _appliedFocusUpdatedAt = focus.UpdatedAtUtc;
                 _focusFromCloud = true;
             }

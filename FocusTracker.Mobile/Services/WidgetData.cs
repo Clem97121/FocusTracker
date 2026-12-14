@@ -8,9 +8,23 @@ namespace FocusTracker.Mobile.Services;
 // і зберігаються локально, щоб віджет малювався миттєво й без мережі.
 public static class WidgetData
 {
+    public record AppUsage(string Name, double Seconds, string? Category);
+    public record Limit(string Name, double LeftMinutes);
+    public record TaskRow(string Title, bool Done);
+
     public record Summary(
         double TotalSeconds, double ProductiveSeconds, double NeutralSeconds, double UnproductiveSeconds,
-        string? LimitName, double? LimitLeftMinutes, DateTime UpdatedAt, DateTime Date);
+        string? LimitName, double? LimitLeftMinutes, DateTime UpdatedAt, DateTime Date)
+    {
+        public List<AppUsage> TopApps { get; init; } = new();
+        public List<Limit> Limits { get; init; } = new();
+        public List<TaskRow> Tasks { get; init; } = new();
+        public int TasksDone { get; init; }
+        public int TasksTotal { get; init; }
+        public int XpToday { get; init; }
+        public int? SleepMinutes { get; init; }
+        public string? CoachText { get; init; }
+    }
 
     public static Summary? Current
     {
@@ -47,22 +61,39 @@ public static class WidgetData
             }
         }
 
-        string? limitName = null;
-        double? limitLeft = null;
-        try
-        {
-            (limitName, limitLeft) = await NearestLimitAsync(api, token, now);
-        }
-        catch (Exception ex)
-        {
-            System.Diagnostics.Debug.WriteLine($"Widget limits: {ex}");
-        }
+        var limits = await Optional(() => LimitsAsync(api, token, now), new List<Limit>());
+        var (tasks, done, total, xp) = await Optional<(List<TaskRow> Rows, int Done, int Total, int Xp)>(() => TasksAsync(api, token, now), (new List<TaskRow>(), 0, 0, 0));
+        var sleep = await Optional<int?>(() => SleepAsync(api, token, now), null);
+        var coach = await Optional<string?>(() => CoachAsync(api, token), null);
 
-        Current = new Summary(byApp.Values.Sum(), p, n, u, limitName, limitLeft, now, now.Date);
+        var nearest = limits.FirstOrDefault();
+        Current = new Summary(byApp.Values.Sum(), p, n, u, nearest?.Name, nearest?.LeftMinutes, now, now.Date)
+        {
+            TopApps = byApp.OrderByDescending(a => a.Value).Take(3)
+                .Select(a => new AppUsage(a.Key, a.Value, categories.GetValueOrDefault(a.Key))).ToList(),
+            Limits = limits.Take(3).ToList(),
+            Tasks = tasks,
+            TasksDone = done,
+            TasksTotal = total,
+            XpToday = xp,
+            SleepMinutes = sleep,
+            CoachText = coach,
+        };
     }
 
-    // Ліміт «хв на день» з найменшим залишком. Як на ПК: рахується від пробудження, за всіма пристроями
-    private static async Task<(string? Name, double? Left)> NearestLimitAsync(SupabaseApi api, string token, DateTime now)
+    // Помилка в одному блоці не ламає решту віджета
+    private static async Task<T> Optional<T>(Func<Task<T>> load, T fallback)
+    {
+        try { return await load(); }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"Widget: {ex}");
+            return fallback;
+        }
+    }
+
+    // Ліміти «хв на день» від найменшого залишку. Як на ПК: рахується від пробудження, за всіма пристроями
+    private static async Task<List<Limit>> LimitsAsync(SupabaseApi api, string token, DateTime now)
     {
         using var entities = await api.SelectAsync("ft_entities", "select=data&kind=eq.restriction&deleted=eq.false", token);
         var limits = new List<(List<string> Programs, int Minutes)>();
@@ -84,7 +115,7 @@ public static class WidgetData
                 }
             }
         }
-        if (limits.Count == 0) return (null, null);
+        if (limits.Count == 0) return new();
 
         var dayStart = await DayStartAsync(api, token, now);
         var apps = limits.SelectMany(l => l.Programs).Distinct(StringComparer.OrdinalIgnoreCase)
@@ -99,12 +130,78 @@ public static class WidgetData
             .GroupBy(r => r.GetProperty("app_name").GetString()!, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.Sum(r => r.GetProperty("total_seconds").GetDouble()) / 60, StringComparer.OrdinalIgnoreCase);
 
-        var nearest = limits
-            .Select(l => (l.Programs, Left: l.Minutes - l.Programs.Distinct(StringComparer.OrdinalIgnoreCase).Sum(id => used.GetValueOrDefault(id))))
-            .OrderBy(l => l.Left)
-            .First();
-        var name = nearest.Programs[0] + (nearest.Programs.Count > 1 ? $" +{nearest.Programs.Count - 1}" : "");
-        return (name, nearest.Left);
+        return limits
+            .Select(l => new Limit(
+                l.Programs[0] + (l.Programs.Count > 1 ? $" +{l.Programs.Count - 1}" : ""),
+                l.Minutes - l.Programs.Distinct(StringComparer.OrdinalIgnoreCase).Sum(id => used.GetValueOrDefault(id))))
+            .OrderBy(l => l.LeftMinutes)
+            .ToList();
+    }
+
+    // Задачі зі спільних ft_entities: виконані сьогодні (за записами XP) і ще не виконані
+    private static async Task<(List<TaskRow> Rows, int Done, int Total, int Xp)> TasksAsync(SupabaseApi api, string token, DateTime now)
+    {
+        var today = now.ToString("yyyy-MM-dd");
+        using var xpRows = await api.SelectAsync("ft_entities", "select=data&kind=eq.xp&deleted=eq.false&order=updated_at.desc&limit=200", token);
+        var doneIds = new HashSet<string>();
+        var xp = 0;
+        foreach (var r in xpRows.RootElement.EnumerateArray())
+        {
+            if (!r.TryGetProperty("data", out var d) || d.ValueKind != JsonValueKind.Object) continue;
+            if (!(d.TryGetProperty("recordedAt", out var at) && (at.GetString() ?? "").StartsWith(today))) continue;
+            if (d.TryGetProperty("xpEarned", out var e) && e.ValueKind == JsonValueKind.Number) xp += e.GetInt32();
+            if (d.TryGetProperty("taskId", out var id)) doneIds.Add(id.GetString() ?? "");
+        }
+
+        using var taskRows = await api.SelectAsync("ft_entities", "select=sync_id,data&kind=eq.task&deleted=eq.false", token);
+        var tasks = taskRows.RootElement.EnumerateArray()
+            .Where(r => r.TryGetProperty("data", out var d) && d.ValueKind == JsonValueKind.Object)
+            .Select(r =>
+            {
+                var d = r.GetProperty("data");
+                var title = d.TryGetProperty("title", out var t) ? t.GetString() ?? "" : "";
+                var completed = d.TryGetProperty("completed", out var c) && c.ValueKind == JsonValueKind.True;
+                var created = d.TryGetProperty("dateCreated", out var dc) && dc.ValueKind == JsonValueKind.String ? dc.GetDateTime() : DateTime.MinValue;
+                return (Id: r.GetProperty("sync_id").GetString() ?? "", Title: title, Completed: completed, Created: created);
+            })
+            .Where(t => t.Title.Length > 0 && (!t.Completed || doneIds.Contains(t.Id)))
+            .OrderByDescending(t => t.Created)
+            .ToList();
+
+        var done = tasks.Where(t => t.Completed).Take(2).Select(t => new TaskRow(t.Title, true));
+        var open = tasks.Where(t => !t.Completed).Select(t => new TaskRow(t.Title, false));
+        return (done.Concat(open).Take(5).ToList(), tasks.Count(t => t.Completed), tasks.Count, xp);
+    }
+
+    // Сон минулої ночі: названий у чаті (ft_sleep) важливіший за Health Connect, далі — підсумок дня Коуча
+    private static async Task<int?> SleepAsync(SupabaseApi api, string token, DateTime now)
+    {
+        var today = now.ToString("yyyy-MM-dd");
+        using var logged = await api.SelectAsync("ft_sleep", $"select=bed_at,wake_at&date=eq.{today}", token);
+        var row = logged.RootElement.EnumerateArray().FirstOrDefault();
+        if (row.ValueKind == JsonValueKind.Object
+            && row.GetProperty("bed_at").ValueKind == JsonValueKind.String && row.GetProperty("wake_at").ValueKind == JsonValueKind.String)
+            return (int)(row.GetProperty("wake_at").GetDateTime() - row.GetProperty("bed_at").GetDateTime()).TotalMinutes;
+
+        var since = now.Date.AddHours(-12).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ");
+        using var health = await api.SelectAsync("ft_health_sleep",
+            $"select=asleep_minutes&end_at=gte.{Uri.EscapeDataString(since)}&order=asleep_minutes.desc&limit=1", token);
+        var session = health.RootElement.EnumerateArray().FirstOrDefault();
+        if (session.ValueKind == JsonValueKind.Object && session.GetProperty("asleep_minutes").ValueKind == JsonValueKind.Number)
+            return session.GetProperty("asleep_minutes").GetInt32();
+
+        using var day = await api.SelectAsync("ft_coach_days", $"select=sleep_min&date=eq.{today}", token);
+        var summary = day.RootElement.EnumerateArray().FirstOrDefault();
+        return summary.ValueKind == JsonValueKind.Object && summary.GetProperty("sleep_min").ValueKind == JsonValueKind.Number
+            ? summary.GetProperty("sleep_min").GetInt32()
+            : null;
+    }
+
+    private static async Task<string?> CoachAsync(SupabaseApi api, string token)
+    {
+        using var rows = await api.SelectAsync("ft_assistant_messages", "select=text&role=eq.assistant&order=id.desc&limit=1", token);
+        var row = rows.RootElement.EnumerateArray().FirstOrDefault();
+        return row.ValueKind == JsonValueKind.Object ? row.GetProperty("text").GetString() : null;
     }
 
     // Початок дня користувача (пробудження) за хвилинами активності всіх пристроїв — той самий UserDay, що на ПК
