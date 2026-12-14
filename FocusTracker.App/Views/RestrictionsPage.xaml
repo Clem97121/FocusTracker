@@ -11,14 +11,8 @@
     <ScrollViewer VerticalScrollBarVisibility="Auto">
         <StackPanel Margin="20">
 
-            <TextBlock Text="Обмеження"
-                       FontSize="24"
-                       FontWeight="Bold"
-                       Foreground="White"
-                       Margin="0 0 0 20"/>
-
             <Button Content="Додати обмеження"
-                    Style="{StaticResource PrimaryButton}"
+                    Style="{StaticResource HighlightButtonStyle}"
                     Click="ShowAddForm_Click"
                     Width="160"
                     Margin="0 0 0 10"
@@ -26,7 +20,7 @@
 
             <Border x:Name="AddForm"
                     Visibility="Collapsed"
-                    Background="{StaticResource AccentBrush}"
+                    Background="{StaticResource CardBrush}"
                     Margin="0 10 0 20"
                     Padding="10"
                     CornerRadius="8">
@@ -157,7 +151,7 @@
 
 
                     <StackPanel Orientation="Horizontal" Margin="0 10 0 0">
-                        <Button Content="{Binding AddButtonText}" Width="100" Click="AddRestriction_Click" Style="{StaticResource PrimaryButton}" Margin="0 0 10 0"/>
+                        <Button Content="{Binding AddButtonText}" Width="100" Click="AddRestriction_Click" Style="{StaticResource HighlightButtonStyle}" Margin="0 0 10 0"/>
                         <Button Content="Скасувати" Width="100" Click="CancelAddForm_Click" Style="{StaticResource PrimaryButton}" Margin="10 0 0 0"/>
                     </StackPanel>
                 </StackPanel>
@@ -195,7 +189,7 @@
                                     </ItemsControl.ItemsPanel>
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>
-                                            <Border Background="{StaticResource AccentBrush}"
+                                            <Border Background="{StaticResource CardBrush}"
                     Padding="6"
                     CornerRadius="6"
                     Margin="2"
@@ -222,7 +216,7 @@
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>
                                             <StackPanel Margin="0 0 10 6">
-                                                <Border Background="{StaticResource AccentBrush}" Padding="6" CornerRadius="6">
+                                                <Border Background="{StaticResource CardBrush}" Padding="6" CornerRadius="6">
                                                     <StackPanel>
                                                         <StackPanel Orientation="Horizontal">
                                                             <TextBlock Text="{Binding DisplayName}" Foreground="White"/>
@@ -241,14 +235,14 @@
                                 </ItemsControl>
 
                                 <StackPanel Orientation="Horizontal" Margin="0 6 0 0">
-                                    <Button Content="✎ Редагувати"
+                                    <Button Content="Редагувати"
                                 Style="{StaticResource PrimaryButton}"
                                 Background="{StaticResource PrimaryBrush}"
                                 Click="EditRestriction_Click"
                                 Tag="{Binding}"
                                 Margin="0 10 10 0"/>
 
-                                    <Button Content="🗑 Видалити"
+                                    <Button Content="Видалити"
                                 Style="{StaticResource DangerButton}"
                                 Command="{Binding DataContext.DeleteRestrictionCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                 CommandParameter="{Binding}" />

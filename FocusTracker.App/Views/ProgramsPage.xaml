@@ -1,200 +1,112 @@
-﻿<UserControl x:Class="FocusTracker.App.Views.ProgramsPage"
+<UserControl x:Class="FocusTracker.App.Views.ProgramsPage"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:converters="clr-namespace:FocusTracker.App.Converters"
-             xmlns:controls="clr-namespace:FocusTracker.App.Controls"
              Background="Transparent"
              Loaded="UserControl_Loaded">
 
     <UserControl.Resources>
         <converters:ByteArrayToImageConverter x:Key="ByteArrayToImageConverter"/>
         <converters:CategoryToColorConverter x:Key="CategoryToColorConverter"/>
-        <converters:CardWidthConverter x:Key="CardWidthConverter"/>
-        <converters:CategoryToGradientConverter x:Key="CategoryToGradientConverter"/>
     </UserControl.Resources>
 
-    <ScrollViewer VerticalScrollBarVisibility="Auto">
-        <StackPanel Margin="20">
+    <DockPanel>
+        <!-- Пошук і фільтри -->
+        <DockPanel DockPanel.Dock="Top" Margin="0 0 0 12">
+            <TextBox DockPanel.Dock="Left" Width="220" Height="34" Margin="0"
+                     Text="{Binding Search, UpdateSourceTrigger=PropertyChanged}"
+                     ToolTip="Пошук за назвою"
+                     Style="{StaticResource TextBoxStyle}"/>
+            <TextBlock DockPanel.Dock="Right" Text="{Binding Summary}" VerticalAlignment="Center"
+                       FontSize="12" Foreground="{StaticResource MutedTextBrush}"/>
+            <StackPanel x:Name="FilterBar" Orientation="Horizontal" Margin="12 0 0 0"/>
+        </DockPanel>
 
-            <!-- Заголовок + сортировка -->
-            <DockPanel Margin="0 0 25 10">
-                <TextBlock Text="Видимі програми"
-                           FontSize="18"
-                           FontWeight="Bold"
-                           Foreground="White"
-                           VerticalAlignment="Center"
-                           DockPanel.Dock="Left"/>
+        <!-- Заголовки колонок -->
+        <Grid DockPanel.Dock="Top" Margin="16 0 16 6">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="140"/>
+                <ColumnDefinition Width="90"/>
+                <ColumnDefinition Width="170"/>
+                <ColumnDefinition Width="110"/>
+            </Grid.ColumnDefinitions>
+            <TextBlock Grid.Column="0" Text="Програма / сайт" FontSize="12" Foreground="{StaticResource MutedTextBrush}"/>
+            <TextBlock Grid.Column="1" Text="Категорія" FontSize="12" Foreground="{StaticResource MutedTextBrush}"/>
+            <TextBlock Grid.Column="2" Text="Сьогодні" FontSize="12" Foreground="{StaticResource MutedTextBrush}"/>
+            <StackPanel Grid.Column="3" Orientation="Horizontal">
+                <TextBlock Text="Обмеження" FontSize="12" Foreground="{StaticResource MutedTextBrush}"/>
+                <TextBlock FontSize="12" Margin="8 0 0 0">
+                    <Hyperlink Click="EditLimits_Click" Foreground="{StaticResource HighlightBrush}">змінити</Hyperlink>
+                </TextBlock>
+            </StackPanel>
+            <TextBlock Grid.Column="4" Text="Прапорці" FontSize="12" Foreground="{StaticResource MutedTextBrush}"/>
+        </Grid>
 
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" DockPanel.Dock="Right">
-                    <TextBlock Text="Сортувати за:"
-                               Foreground="White"
-                               Margin="20 0 10 0"
-                               VerticalAlignment="Center"/>
-                    <ComboBox Width="150"
-                              SelectedValue="{Binding SortOption, Mode=TwoWay}"
-                              SelectedValuePath="Content"
-                              Style="{StaticResource CustomComboBox}">
-                        <ComboBoxItem Content="Name"/>
-                        <ComboBoxItem Content="Category"/>
-                        <ComboBoxItem Content="Tracked"/>
-                    </ComboBox>
-                </StackPanel>
-            </DockPanel>
-
-            <!-- Видимі програми -->
-            <ItemsControl ItemsSource="{Binding VisiblePrograms}">
-                <ItemsControl.ItemsPanel>
-                    <ItemsPanelTemplate>
-                        <controls:CustomWrapPanel x:Name="VisibleWrap" Orientation="Horizontal" IsItemsHost="True"/>
-                    </ItemsPanelTemplate>
-                </ItemsControl.ItemsPanel>
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <ItemsControl ItemsSource="{Binding Rows}">
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>
-                        <Border Margin="10"
-                                Padding="10"
-                                CornerRadius="10"
-                                Width="{Binding ElementName=VisibleWrap, Path=ActualWidth, Converter={StaticResource CardWidthConverter}}">
-                            <Border.Background>
-                                <MultiBinding Converter="{StaticResource CategoryToGradientConverter}">
-                                    <Binding Path="Category"/>
-                                    <Binding Path="IsHidden"/>
-                                </MultiBinding>
-                            </Border.Background>
+                        <Border Style="{StaticResource HoverableProgramBorder}" Margin="0 0 0 6" Padding="16 8">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="140"/>
+                                    <ColumnDefinition Width="90"/>
+                                    <ColumnDefinition Width="170"/>
+                                    <ColumnDefinition Width="110"/>
+                                </Grid.ColumnDefinitions>
 
-                            <StackPanel>
-                                <StackPanel Orientation="Horizontal" Margin="0 0 0 4">
-                                    <Image Width="25" Height="25" Margin="0 0 6 0"
-                                           Source="{Binding IconBytes, Converter={StaticResource ByteArrayToImageConverter}}"/>
-                                    <TextBlock Text="{Binding Title}"
-                                               FontSize="16"
-                                               FontWeight="SemiBold"
-                                               Foreground="White"
-                                               TextTrimming="CharacterEllipsis"
-                                               TextWrapping="NoWrap"
-                                               Width="Auto"
-                                               VerticalAlignment="Center"
-                                               ToolTip="{Binding Title}"/>
-                                </StackPanel>
+                                <DockPanel Grid.Column="0" Margin="0 0 12 0">
+                                    <Image DockPanel.Dock="Left" Width="24" Height="24" Margin="0 0 10 0" VerticalAlignment="Center"
+                                           Source="{Binding Program.IconBytes, Converter={StaticResource ByteArrayToImageConverter}}"/>
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding Program.Title}" FontSize="14" FontWeight="SemiBold"
+                                                   Foreground="{StaticResource TextBrush}" TextTrimming="CharacterEllipsis"
+                                                   ToolTip="{Binding Program.Title}"/>
+                                        <TextBlock Text="{Binding Program.Name}" FontSize="12" TextTrimming="CharacterEllipsis"
+                                                   Foreground="{StaticResource MutedTextBrush}"/>
+                                    </StackPanel>
+                                </DockPanel>
 
-                                <TextBlock Text="{Binding Name}" Foreground="Gray" FontSize="13" Margin="30,0,0,6"/>
+                                <ComboBox Grid.Column="1" Margin="0 0 12 0" VerticalAlignment="Center"
+                                          SelectedValue="{Binding Program.Category, Mode=TwoWay}"
+                                          SelectedValuePath="Content"
+                                          BorderThickness="2"
+                                          Style="{StaticResource CustomComboBox}">
+                                    <ComboBox.BorderBrush>
+                                        <MultiBinding Converter="{StaticResource CategoryToColorConverter}">
+                                            <Binding Path="Program.Category"/>
+                                            <Binding Path="Program.IsHidden"/>
+                                        </MultiBinding>
+                                    </ComboBox.BorderBrush>
+                                    <ComboBoxItem Content="Продуктивні"/>
+                                    <ComboBoxItem Content="Суміжні"/>
+                                    <ComboBoxItem Content="Непродуктивні"/>
+                                </ComboBox>
 
-                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
+                                <TextBlock Grid.Column="2" Text="{Binding Today}" VerticalAlignment="Center"
+                                           Foreground="{StaticResource MutedTextBrush}"/>
+
+                                <TextBlock Grid.Column="3" Text="{Binding Limit}" VerticalAlignment="Center" Margin="0 0 12 0"
+                                           TextWrapping="Wrap" Foreground="{StaticResource TextBrush}"/>
+
+                                <StackPanel Grid.Column="4" Orientation="Horizontal" VerticalAlignment="Center">
                                     <CheckBox Content="&#xE960;" ToolTip="Відстежувати"
-                                              IsChecked="{Binding IsTracked, Mode=TwoWay}"
-                                              Style="{StaticResource IconCheckBoxStyle}" Margin="0 0 8 0"/>
-                                    <CheckBox Content="&#xE890;" ToolTip="Сховати"
-                                              IsChecked="{Binding IsHidden, Mode=TwoWay}"
-                                              Style="{StaticResource IconCheckBoxStyle}" Margin="0 0 8 0"/>
+                                              IsChecked="{Binding Program.IsTracked, Mode=TwoWay}"
+                                              Style="{StaticResource IconCheckBoxStyle}" Margin="0 0 6 0"/>
                                     <CheckBox Content="&#xE916;" ToolTip="Не враховувати простій: час рахується навіть без миші й клавіатури"
-                                              IsChecked="{Binding IgnoreIdle, Mode=TwoWay}"
-                                              Style="{StaticResource IconCheckBoxStyle}" Margin="0 0 8 0"/>
-                                    <ComboBox SelectedValue="{Binding Category, Mode=TwoWay}"
-          SelectedValuePath="Content"
-          Width="100"
-          BorderThickness="2"
-          Style="{StaticResource CustomComboBox}">
-
-                                        <ComboBox.BorderBrush>
-                                            <MultiBinding Converter="{StaticResource CategoryToColorConverter}">
-                                                <Binding Path="Category"/>
-                                                <Binding Path="IsHidden"/>
-                                            </MultiBinding>
-                                        </ComboBox.BorderBrush>
-
-                                        <ComboBoxItem Content="Продуктивні"/>
-                                        <ComboBoxItem Content="Непродуктивні"/>
-                                        <ComboBoxItem Content="Суміжні"/>
-                                    </ComboBox>
-
+                                              IsChecked="{Binding Program.IgnoreIdle, Mode=TwoWay}"
+                                              Style="{StaticResource IconCheckBoxStyle}" Margin="0 0 6 0"/>
+                                    <CheckBox Content="&#xE890;" ToolTip="Сховати"
+                                              IsChecked="{Binding Program.IsHidden, Mode=TwoWay}"
+                                              Style="{StaticResource IconCheckBoxStyle}"/>
                                 </StackPanel>
-                            </StackPanel>
+                            </Grid>
                         </Border>
                     </DataTemplate>
                 </ItemsControl.ItemTemplate>
             </ItemsControl>
-
-            <!-- Кнопка "Показати/Сховати" -->
-            <StackPanel Margin="0 30 0 10">
-                <Button Content="{Binding ShowHidden, Converter={StaticResource BoolToTextConverter}}"
-                        Width="250"
-                        Height="30"
-                        HorizontalAlignment="Left"
-                        Click="ToggleHiddenPrograms_Click"
-                        Style="{StaticResource AccentButtonStyle}" />
-            </StackPanel>
-
-            <!-- Анимация через ScaleTransform -->
-            <Grid x:Name="HiddenProgramsContainer"
-                  RenderTransformOrigin="0,0">
-                <Grid.RenderTransform>
-                    <ScaleTransform x:Name="HiddenProgramsScale" ScaleY="0"/>
-                </Grid.RenderTransform>
-
-                <ItemsControl ItemsSource="{Binding HiddenPrograms}">
-                    <ItemsControl.ItemsPanel>
-                        <ItemsPanelTemplate>
-                            <controls:CustomWrapPanel x:Name="HiddenWrap" Orientation="Horizontal" IsItemsHost="True"/>
-                        </ItemsPanelTemplate>
-                    </ItemsControl.ItemsPanel>
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate>
-                            <Border Margin="10"
-                                    Padding="10"
-                                    CornerRadius="10"
-                                    Width="{Binding ElementName=HiddenWrap, Path=ActualWidth, Converter={StaticResource CardWidthConverter}}">
-                                <Border.Background>
-                                    <MultiBinding Converter="{StaticResource CategoryToGradientConverter}">
-                                        <Binding Path="Category"/>
-                                        <Binding Path="IsHidden"/>
-                                    </MultiBinding>
-                                </Border.Background>
-
-                                <StackPanel>
-                                    <StackPanel Orientation="Horizontal" Margin="0 0 0 4">
-                                        <Image Width="25" Height="25" Margin="0 0 6 0"
-                                               Source="{Binding IconBytes, Converter={StaticResource ByteArrayToImageConverter}}"/>
-                                        <TextBlock Text="{Binding Title}"
-                                                   FontSize="16"
-                                                   FontWeight="SemiBold"
-                                                   Foreground="White"
-                                                   TextTrimming="CharacterEllipsis"
-                                                   TextWrapping="NoWrap"
-                                                   Width="220"
-                                                   VerticalAlignment="Center"
-                                                   ToolTip="{Binding Title}"/>
-                                    </StackPanel>
-
-                                    <TextBlock Text="{Binding Name}" Foreground="Gray" FontSize="13" Margin="30,0,0,6"/>
-
-                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
-                                        <CheckBox Content="&#xE890;" ToolTip="Сховати"
-                                                  IsChecked="{Binding IsHidden, Mode=TwoWay}"
-                                                  Style="{StaticResource IconCheckBoxStyle}" Margin="0 0 8 0"/>
-                                        <ComboBox SelectedValue="{Binding Category, Mode=TwoWay}"
-          SelectedValuePath="Content"
-          Width="100"
-          BorderThickness="2"
-          Style="{StaticResource CustomComboBox}">
-
-                                            <ComboBox.BorderBrush>
-                                                <MultiBinding Converter="{StaticResource CategoryToColorConverter}">
-                                                    <Binding Path="Category"/>
-                                                    <Binding Path="IsHidden"/>
-                                                </MultiBinding>
-                                            </ComboBox.BorderBrush>
-
-                                            <ComboBoxItem Content="Продуктивні"/>
-                                            <ComboBoxItem Content="Непродуктивні"/>
-                                            <ComboBoxItem Content="Суміжні"/>
-                                        </ComboBox>
-
-                                    </StackPanel>
-                                </StackPanel>
-                            </Border>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
-            </Grid>
-        </StackPanel>
-    </ScrollViewer>
+        </ScrollViewer>
+    </DockPanel>
 </UserControl>

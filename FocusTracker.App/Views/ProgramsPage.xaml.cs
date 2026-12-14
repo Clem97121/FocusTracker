@@ -1,14 +1,12 @@
-﻿using FocusTracker.App.ViewModels;
-using FocusTracker.Domain.Models;
+using FocusTracker.App.ViewModels;
+using FocusTracker.Domain.Interfaces;
 using Microsoft.Extensions.DependencyInjection;
-using System.Windows.Controls;
 using System.Windows;
-using System.Windows.Data;
-using System.Windows.Media.Animation;
-using System.Windows.Media;
+using System.Windows.Controls;
 
 namespace FocusTracker.App.Views
 {
+    // Застосунки: категорія, час за сьогодні, обмеження й прапорці — в одному рядку
     public partial class ProgramsPage : UserControl
     {
         private readonly ProgramsViewModel _viewModel;
@@ -18,44 +16,32 @@ namespace FocusTracker.App.Views
             InitializeComponent();
 
             _viewModel = new ProgramsViewModel(
-                App.Services.GetRequiredService<FocusTracker.Domain.Interfaces.IProgramService>()
-            );
-
+                App.Services.GetRequiredService<IProgramService>(),
+                App.Services.GetRequiredService<IAppUsageStatService>(),
+                App.Services.GetRequiredService<IRestrictionService>());
             DataContext = _viewModel;
-        }
 
-        private async void DataGrid_RowEditEnding(object sender, DataGridRowEditEndingEventArgs e)
-        {
-            if (e.Row.Item is TrackedProgram program)
+            foreach (var filter in ProgramsViewModel.Filters)
             {
-                await _viewModel.UpdateProgramAsync(program);
-            }
-        }
-
-        private async void UserControl_Loaded(object sender, RoutedEventArgs e)
-        {
-            if (DataContext is ProgramsViewModel vm)
-                await vm.LoadProgramsAsync();
-        }
-
-        private const double AnimationDuration = 0.1;
-
-        private void ToggleHiddenPrograms_Click(object sender, RoutedEventArgs e)
-        {
-            if (DataContext is ProgramsViewModel vm)
-            {
-                bool expanding = !vm.ShowHidden;
-                vm.ShowHidden = expanding;
-
-                var animation = new DoubleAnimation
+                var button = new RadioButton
                 {
-                    To = expanding ? 1 : 0,
-                    Duration = TimeSpan.FromSeconds(AnimationDuration),
-                    EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseInOut }
+                    Content = filter,
+                    GroupName = "ProgramFilter",
+                    Style = (Style)FindResource("SectionTabStyle"),
+                    IsChecked = filter == _viewModel.Filter,
                 };
-
-                HiddenProgramsScale.BeginAnimation(ScaleTransform.ScaleYProperty, animation);
+                button.Checked += (_, _) => _viewModel.Filter = filter;
+                FilterBar.Children.Add(button);
             }
+        }
+
+        private async void UserControl_Loaded(object sender, RoutedEventArgs e) => await _viewModel.LoadProgramsAsync();
+
+        // Обмеження редагуються на сусідній вкладці
+        private void EditLimits_Click(object sender, RoutedEventArgs e)
+        {
+            if (Application.Current.MainWindow is MainWindow main)
+                main.Navigate("apps", 1);
         }
     }
 }
