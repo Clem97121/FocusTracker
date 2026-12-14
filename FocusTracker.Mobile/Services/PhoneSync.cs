@@ -94,6 +94,7 @@ public class PhoneSync
             }
 
             await SyncHealthAsync(api, token, device, context);
+            await SyncLocationAsync(api, token, device, context);
             await FocusState.RefreshAsync(_account);
             await ReportDisabledBlockerAsync(api, token, device, context);
             await UploadIconsAsync(api, token, snapshot, context);
@@ -177,6 +178,45 @@ public class PhoneSync
         {
             HealthError = ex.Message;
             System.Diagnostics.Debug.WriteLine($"Health Connect: {ex}");
+        }
+    }
+
+    public static string? LocationStatus
+    {
+        get => Preferences.Get("location.status", null as string);
+        private set => Preferences.Set("location.status", value);
+    }
+
+    // Одна точка геолокації на синхронізацію — для Коуча («де я сьогодні був»). Лише якщо користувач увімкнув.
+    // Помилка не зупиняє решту синхронізації.
+    private static async Task SyncLocationAsync(SupabaseApi api, string token, Guid device, global::Android.Content.Context context)
+    {
+        if (!LocationData.Enabled) return;
+        try
+        {
+            var point = await LocationData.SampleAsync(context);
+            if (point == null)
+            {
+                LocationStatus = "місце не визначено (вимкнена геолокація чи немає дозволу)";
+                return;
+            }
+            await api.UpsertAsync("ft_location_points", "device_id,at", new[]
+            {
+                new
+                {
+                    device_id = device,
+                    at = point.AtUtc,
+                    lat = point.Lat,
+                    lng = point.Lng,
+                    accuracy_m = point.AccuracyM,
+                }
+            }, token, ignoreDuplicates: true);
+            LocationStatus = $"місце передано о {point.AtUtc.ToLocalTime():HH:mm}";
+        }
+        catch (Exception ex)
+        {
+            LocationStatus = $"помилка: {ex.Message}";
+            System.Diagnostics.Debug.WriteLine($"Location: {ex}");
         }
     }
 

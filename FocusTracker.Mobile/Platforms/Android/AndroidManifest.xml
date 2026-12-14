@@ -20,6 +20,10 @@
 	<uses-permission android:name="android.permission.health.READ_STEPS" />
 	<uses-permission android:name="android.permission.health.READ_SLEEP" />
 	<uses-permission android:name="android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND" />
+	<!-- Місця для Коуча (вмикається вручну): одна точка раз на 15 хв за Wi-Fi/мережею, без постійного GPS -->
+	<uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+	<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+	<uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
 	<!-- Фото їжі для Коуча з камери -->
 	<uses-permission android:name="android.permission.CAMERA" />
 	<queries>
