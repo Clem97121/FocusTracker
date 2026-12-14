@@ -10,6 +10,12 @@
 	<uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" tools:ignore="QueryAllPackagesPermission" />
 	<!-- Встановлення оновлень із GitHub Releases -->
 	<uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+	<!-- Фокус-режим: служба зі значком у шторці стежить, яка програма відкрита, поки триває фокус -->
+	<uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+	<uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+	<!-- «Поверх інших програм»: лише щоб фонова служба могла згорнути заблоковану програму на робочий стіл.
+	     Вікон поверх інших програм застосунок не показує -->
+	<uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 	<!-- Фото їжі для Коуча з камери -->
 	<uses-permission android:name="android.permission.CAMERA" />
 	<queries>

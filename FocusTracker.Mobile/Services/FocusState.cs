@@ -1,4 +1,5 @@
-﻿using System.Text.Json;
+﻿using FocusTracker.Mobile.Platforms.Android;
+using System.Text.Json;
 
 namespace FocusTracker.Mobile.Services;
 
@@ -52,5 +53,6 @@ public static class FocusState
             : null;
         var apps = row.GetProperty("apps").EnumerateArray().Select(a => a.GetString() ?? "").Where(a => a.Length > 0);
         Set(until, row.GetProperty("reason").GetString() ?? "", apps);
+        FocusGuardService.Sync(global::Android.App.Application.Context);
     }
 }
