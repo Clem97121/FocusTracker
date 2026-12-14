@@ -99,3 +99,82 @@ export function describeEscalation(e: Escalation, hhmm: (d: Date) => string): st
       "Відповіді в чаті на них не було.");
   return lines.join("\n");
 }
+
+// ===================== «Чекаю на Claude» =====================
+// Поки Claude (чи деплой, CI) працює, він грає між запитами — це не прокрастинація. Раніше виняток був
+// лише в промпті, і модель на кожній перевірці знову писала «бачу Відьмака», навіть коли він щойно
+// пояснив, що чекає. Тепер це вирішує код: перевірку в такому стані просто пропускаємо.
+
+// Робочі інструменти, на які він дивиться, коли чекає: Claude (програма, сайт), GitHub, редактори, термінали
+const WORK_APPS = new Set([
+  "claude", "claude.ai", "github", "gitlab", "supabase", "githubdesktop",
+  "code", "devenv", "rider64", "idea64", "pycharm64", "webstorm64", "cursor", "windsurf", "zed",
+  "windowsterminal", "powershell", "pwsh", "cmd", "wsl", "mobaxterm", "putty", "docker desktop",
+]);
+// Вкладка чи вікно, де видно Claude, навіть якщо сайт не розпізнано (заголовок «… - Claude»)
+const WORK_TITLE = /\bclaude\b/i;
+// Він сам написав, що чекає: «жду клода», «чекаю на Claude», «waiting for deploy», «жду CI»…
+const WAIT_WORDS = /(жду|ждём|ждем|чекаю|чекаємо|ожида|очіку|waiting|wait)/i;
+const WAIT_FOR = /(клод|claude|деплой|deploy|ci\b|білд|билд|build|сборк|збірк|реліз|релиз|release|агент|agent)/i;
+
+// Скільки хвилин після останнього погляду на робочі інструменти ще вважаємо, що він чекає
+export const WAITING_GAP_MINUTES = 30;
+// Після його «жду Claude» — довше, доки Claude взагалі з'являється, але не більше кількох годин
+export const DECLARED_GAP_MINUTES = 45;
+export const DECLARED_HOURS = 4;
+
+export interface Waiting {
+  waiting: boolean;
+  reason: string;
+}
+
+export function isWorkApp(app: string, title: string): boolean {
+  return WORK_APPS.has(app.trim().toLowerCase()) || WORK_TITLE.test(title);
+}
+
+export function saysWaiting(text: string): boolean {
+  return WAIT_WORDS.test(text) && WAIT_FOR.test(text);
+}
+
+// Чисте рішення (для тестів): хвилини роботи за 45 хв, скільки хвилин тому востаннє був у робочих
+// інструментах, і скільки хвилин тому він написав, що чекає (null — не писав)
+export function decideWaiting(work45: number, minutesSinceWork: number | null, minutesSinceDeclared: number | null): Waiting {
+  const recentWork = minutesSinceWork !== null;
+  if (minutesSinceDeclared !== null && minutesSinceDeclared <= DECLARED_HOURS * 60 &&
+    (minutesSinceDeclared <= DECLARED_GAP_MINUTES || (recentWork && minutesSinceWork! <= DECLARED_GAP_MINUTES))) {
+    return { waiting: true, reason: "сам написав, що чекає, і досі заглядає в Claude/робочі програми" };
+  }
+  if (recentWork && minutesSinceWork! <= WAITING_GAP_MINUTES && work45 >= 1) {
+    return { waiting: true, reason: "перемикається між грою і Claude/робочими програмами" };
+  }
+  return { waiting: false, reason: "" };
+}
+
+export async function measureWaiting(sql: Sql): Promise<Waiting> {
+  const rows = await sql`
+    select a.app, a.title, a.at, a.seconds, coalesce(p.category, '') as category
+    from public.ft_recent_activity a left join public.ft_programs p on lower(p.identifier) = lower(a.app)
+    where a.at + make_interval(secs => a.seconds) >= now() - interval '45 minutes'`;
+  // Без гри чи іншого відволікання пропускати перевірку нема чого: працює — і Коуч його не смикає
+  if (!rows.some((r) => r.category === UNPRODUCTIVE)) return { waiting: false, reason: "" };
+  const now = Date.now();
+  let work45 = 0;
+  let lastWork: number | null = null;
+  for (const r of rows) {
+    if (r.category === UNPRODUCTIVE || !isWorkApp(String(r.app), String(r.title ?? ""))) continue;
+    const start = new Date(r.at).getTime();
+    const end = start + Number(r.seconds) * 1000;
+    work45 += Math.max(0, Math.min(now, end) - Math.max(start, now - 45 * 60000)) / 60000;
+    lastWork = Math.max(lastWork ?? 0, end);
+  }
+  const said = await sql`
+    select text, created_at from public.ft_assistant_messages
+    where role = 'user' and created_at > now() - make_interval(hours => ${DECLARED_HOURS})
+    order by created_at desc limit 20`;
+  const declared = said.find((m) => saysWaiting(String(m.text ?? "")));
+  return decideWaiting(
+    work45,
+    lastWork === null ? null : Math.max(0, (now - lastWork) / 60000),
+    declared ? (now - new Date(declared.created_at).getTime()) / 60000 : null,
+  );
+}

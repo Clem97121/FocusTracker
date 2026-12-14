@@ -23,7 +23,7 @@ import postgres from "npm:postgres@3.4.9";
 import { createGemini, isGemini } from "./gemini.ts";
 import { pushMessage } from "./push.ts";
 import {
-  FORCED_FOCUS_MINUTES, FORCE_FOCUS_AFTER, PUSH_EVERYWHERE_AFTER, describeEscalation, measureEscalation, stillDistracted,
+  FORCED_FOCUS_MINUTES, FORCE_FOCUS_AFTER, PUSH_EVERYWHERE_AFTER, describeEscalation, measureEscalation, measureWaiting, stillDistracted,
 } from "./escalation.ts";
 import type { Escalation } from "./escalation.ts";
 import { describeRestrictions, entityTools, executeEntityTool } from "./entities.ts";
@@ -213,6 +213,19 @@ async function tick(): Promise<string> {
       return "plan";
     }
     const sinceCheck = state.last_check_at ? (now.getTime() - new Date(state.last_check_at).getTime()) / 60000 : Infinity;
+    // Грає, поки чекає на Claude чи деплой (або сам так сказав) — перевірку пропускаємо зовсім:
+    // ні нагадувань, ні ескалації, ні примусового фокусу (escalation.ts, measureWaiting)
+    const checkDue = active && rulesOrProductive(productive, settings) &&
+      sinceCheck >= (productive ? settings.checkMinutes : Math.max(settings.checkMinutes, OFF_HOURS_CHECK_MINUTES)) - 1;
+    const reviewDue = !productive && local.hour >= settings.toHour && state.plan_date === today && state.review_date !== today;
+    if (checkDue && !reviewDue) {
+      const waiting = await measureWaiting(sql);
+      if (waiting.waiting) {
+        await sql`update public.ft_assistant_state set last_check_at = now() where id = 1`;
+        console.log("перевірку пропущено:", waiting.reason);
+        return "waiting";
+      }
+    }
     if (productive && active && sinceCheck >= settings.checkMinutes - 1) {
       await sql`update public.ft_assistant_state set last_check_at = now() where id = 1`;
       await run("check", settings, active);
@@ -252,6 +265,10 @@ async function tick(): Promise<string> {
     return "idle";
   });
   return String(outcome);
+}
+
+function rulesOrProductive(productive: boolean, s: Settings): boolean {
+  return productive || !!s.rules.trim();
 }
 
 // ===================== chat =====================
@@ -311,9 +328,13 @@ function systemPrompt(name: string): string {
   і фокус-режим дозволено — не нагадуй і не проси, а одразу викликай start_focus для цих програм
   (до кінця продуктивних годин або доки правило не буде виконано) і коротко поясни, яке правило спрацювало.
   Лише текстом «давай пограєш пізніше» правило не виконано.
-- Виняток — гра паралельно з роботою. Якщо за останні 60 хвилин він справді перемикається між грою і роботою
-  над ціллю (редактор коду, Claude, термінал, GitHub, деплой, сайт свого проєкту) і продуктивних програм
-  там щонайменше ~15 хвилин, — він чекає на Claude чи деплой. Це нормально: не вмикай фокус-режим, не нагадуй і не рахуй це прокрастинацією. Блокуй тільки явно відволікаючі програми (ігри, Steam, Discord тощо),
+- Як він працює: більшу частину коду пише Claude (агент у програмі Claude, на claude.ai чи в терміналі). Він ставить
+  задачу, і Claude працює сам 5–40 хвилин, потім ще чекання на CI, деплой, реліз. У ці паузи він грає чи дивиться відео —
+  це частина робочого процесу, а не прокрастинація. Ознака: у «Останніх 60 хв» гра чергується з Claude, GitHub,
+  терміналом чи редактором. Такі перевірки код уже пропускає; якщо ж ти бачиш гру і поруч Claude чи GitHub — не пиши
+  про гру взагалі. Справжнє відволікання — коли гра йде довго (30+ хв), а Claude і робочі програми не з'являються.
+  Якщо він пише, що чекає, — повір і не повертайся до цього, доки Claude видно в активності.
+- Блокуй тільки явно відволікаючі програми (ігри, Steam, Discord тощо),
   вказуючи ідентифікатори процесів у дужках із контексту. Ніколи не блокуй FocusTracker,
   а браузер і робочі інструменти — якщо вони потрібні для цілей.
 - Фокус-режим і задачі діють на всіх пристроях одразу. На телефоні програми звуться так, як у статистиці
