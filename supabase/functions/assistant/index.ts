@@ -785,10 +785,30 @@ async function effectiveRules(s: Settings, today: string): Promise<Settings> {
   return { ...s, goals: effective.goals, rules: effective.rules, pending: pending ?? undefined };
 }
 
+// Новий ПК без цілей міг відправити порожні цілі й правила поверх справжніх (до 1.0.25).
+// Поки зміна ще не набрала сили (effectiveRules — з наступного дня), справжні лежать у
+// rules_effective: повертаємо їх у налаштування, і ПК підтягнуть їх звідти.
+async function restoreBlankGoals(d: Partial<Settings>) {
+  if ((d.goals ?? "").trim() || (d.rules ?? "").trim()) return;
+  const [state] = await sql`select rules_effective from public.ft_assistant_state where id = 1`;
+  const effective = state?.rules_effective as { goals?: string; rules?: string } | null;
+  const goals = effective?.goals?.trim() ?? "";
+  const rules = effective?.rules?.trim() ?? "";
+  if (!goals && !rules) return;
+  await sql`
+    update public.ft_assistant_settings
+    set data = data || ${sql.json({ goals, rules })}, updated_at = now()
+    where id = 1`;
+  d.goals = goals;
+  d.rules = rules;
+  console.log("цілі й правила відновлено з rules_effective");
+}
+
 async function loadSettings(): Promise<Settings | null> {
   const [row] = await sql`select data from public.ft_assistant_settings where id = 1`;
   if (!row) return null;
   const d = row.data as Partial<Settings>;
+  await restoreBlankGoals(d);
   return {
     goals: d.goals ?? "",
     rules: d.rules ?? "",

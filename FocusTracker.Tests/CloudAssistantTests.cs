@@ -94,6 +94,20 @@ public class AssistantCloudSettingsTests
     }
 
     [Fact]
+    public void Blank_goals_do_not_overwrite_cloud_goals()
+    {
+        var local = new AppSettings { Goals = "", JarvisRules = " ", JarvisModel = "claude-opus-5-5" };
+        var json = AssistantCloudSettings.KeepCloudTextIfBlank(
+            AssistantCloudSettings.ToJson(local, TimeZoneInfo.Utc),
+            """{"goals":"Диплом","rules":"без ігор","model":"gemini-3.5-flash-lite"}""");
+        var target = new AppSettings();
+        AssistantCloudSettings.Apply(target, json);
+        Assert.Equal("Диплом", target.Goals);
+        Assert.Equal("без ігор", target.JarvisRules);
+        Assert.Equal("claude-opus-5-5", target.JarvisModel);
+    }
+
+    [Fact]
     public void Apply_keeps_fields_missing_in_old_cloud_json()
     {
         var target = new AppSettings { IdleThresholdMinutes = 5, Goals = "x" };

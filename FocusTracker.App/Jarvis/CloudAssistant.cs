@@ -175,15 +175,30 @@ namespace FocusTracker.App.Jarvis
             var local = _settings.Current;
             var cloud = await store.GetAssistantSettingsAsync(token);
 
+            // Пристрій, який ще жодного разу не отримав хмарні налаштування (новий ПК, синхронізацію
+            // щойно ввімкнули), не може їх перезаписати: його «зміни» зроблені поверх порожніх полів
+            if (cloud != null && local.SharedSettingsDirty && local.SharedSettingsSyncedAtUtc == null)
+            {
+                _settings.Update(s => s.SharedSettingsDirty = false);
+                local = _settings.Current;
+                AppLog.Info("Перша синхронізація пристрою: беремо спільні налаштування з хмари");
+            }
+
             if (local.SharedSettingsDirty || cloud == null)
             {
-                var updatedAt = await store.UploadAssistantSettingsAsync(AssistantCloudSettings.ToJson(local, TimeZoneInfo.Local), token);
+                // Порожні цілі чи правила не затирають хмарні: так їх уже раз втратили
+                var json = AssistantCloudSettings.ToJson(local, TimeZoneInfo.Local);
+                if (cloud != null) json = AssistantCloudSettings.KeepCloudTextIfBlank(json, cloud.Value.Json);
+
+                var updatedAt = await store.UploadAssistantSettingsAsync(json, token);
                 _settings.Update(s =>
                 {
+                    AssistantCloudSettings.Apply(s, json);
                     s.SharedSettingsDirty = false;
                     s.SharedSettingsSyncedAtUtc = updatedAt;
                 });
                 AppLog.Info("Спільні налаштування відправлено в хмару");
+                SettingsPulled?.Invoke();
                 return;
             }
 
