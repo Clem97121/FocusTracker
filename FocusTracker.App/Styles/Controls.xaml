@@ -484,7 +484,7 @@
     </Style>
 
     <Style x:Key="IconButtonStyle" TargetType="Button">
-        <Setter Property="Background" Value="{StaticResource PrimaryBrush}" />
+        <Setter Property="Background" Value="{StaticResource NavActiveBrush}" />
         <Setter Property="Foreground" Value="White" />
         <Setter Property="FontSize" Value="14" />
         <Setter Property="FontWeight" Value="Bold" />
@@ -497,23 +497,27 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
-                    <Border Background="{TemplateBinding Background}" 
-                        CornerRadius="4"
-                        BorderBrush="{TemplateBinding BorderBrush}"
-                        BorderThickness="0">
+                    <Grid>
+                        <Border Background="{TemplateBinding Background}" CornerRadius="8"/>
+                        <Border x:Name="Hover" CornerRadius="8" Background="#20FFFFFF" Visibility="Collapsed"/>
                         <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                    </Border>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Hover" Property="Visibility" Value="Visible"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
     </Style>
 
     <Style x:Key="DangerIconButtonStyle" BasedOn="{StaticResource IconButtonStyle}" TargetType="Button">
-        <Setter Property="Background" Value="#AA3333" />
+        <Setter Property="Foreground" Value="{StaticResource DangerBrush}" />
     </Style>
 
     <Style x:Key="SuccessIconButtonStyle" BasedOn="{StaticResource IconButtonStyle}" TargetType="Button">
-        <Setter Property="Background" Value="#33AA33" />
+        <Setter Property="Foreground" Value="{StaticResource SuccessBrush}" />
     </Style>
 
     <Style x:Key="HoverableProgramBorder" TargetType="Border">

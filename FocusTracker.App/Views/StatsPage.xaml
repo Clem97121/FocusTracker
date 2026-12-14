@@ -7,113 +7,124 @@
              Background="Transparent">
 
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto">
-        <StackPanel Margin="20">
+        <StackPanel Margin="0 0 12 0">
 
-            <!-- Пристрій (лише коли є інші пристрої з хмари) -->
-            <ComboBox ItemsSource="{Binding Devices}"
-                      SelectedItem="{Binding SelectedDevice, Mode=TwoWay}"
-                      DisplayMemberPath="Name"
-                      Width="250"
-                      HorizontalAlignment="Left"
-                      Margin="0 0 0 10"
-                      Style="{StaticResource CustomComboBox}"
-                      Visibility="{Binding HasRemoteDevices, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+            <WrapPanel Orientation="Horizontal" Margin="0 0 0 12">
+                <!-- Пристрій (лише коли є інші пристрої з хмари) -->
+                <ComboBox ItemsSource="{Binding Devices}"
+                          SelectedItem="{Binding SelectedDevice, Mode=TwoWay}"
+                          DisplayMemberPath="Name"
+                          Width="250"
+                          HorizontalAlignment="Left"
+                          Margin="0 0 16 0"
+                          VerticalAlignment="Center"
+                          Style="{StaticResource CustomComboBox}"
+                          Visibility="{Binding HasRemoteDevices, Converter={StaticResource BooleanToVisibilityConverter}}"/>
 
-            <TextBlock Text="{Binding ComputerTimeText}"
-                       FontSize="16"
-                       Foreground="White"
-                       Margin="0 0 0 10"
-                       ToolTip="Хвилини, коли ви були хоча б за одним пристроєм. Одночасна робота на кількох пристроях рахується один раз."/>
 
-            <!-- Тумблер -->
-            <StackPanel Orientation="Horizontal" Margin="0 0 0 10" VerticalAlignment="Center">
-                <TextBlock Text="Один день"
-                           Foreground="{StaticResource TextBrush}"
-                           Opacity="0.6"
-                           FontSize="14"
-                           VerticalAlignment="Center"
-                           Margin="0 0 10 0"/>
-                <ToggleButton IsChecked="{Binding IsRangeMode, Mode=TwoWay}"
-                              Style="{StaticResource AnimatedToggleSwitch}"
-                              VerticalAlignment="Center"/>
-                <TextBlock Text="Проміжок дат"
-                           Foreground="{StaticResource TextBrush}"
-                           Opacity="0.6"
-                           FontSize="14"
-                           VerticalAlignment="Center"
-                           Margin="10 0 0 0"/>
-            </StackPanel>
 
-            <!-- Один день -->
-            <DatePicker SelectedDate="{Binding SelectedDate, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                        DisplayDateStart="{Binding MinDate}"
-                        DisplayDateEnd="{x:Static sys:DateTime.Today}"
-                        Width="116"
-                        HorizontalAlignment="Left"
-                        Margin="0,0,0,20"
-                        Style="{StaticResource CustomDatePicker}"
-                        Visibility="{Binding IsRangeMode, Converter={StaticResource InverseBooleanToVisibilityConverter}}"/>
+                <!-- Тумблер -->
+                <StackPanel Orientation="Horizontal" Margin="0 0 16 0" VerticalAlignment="Center">
+                    <TextBlock Text="Один день"
+                               Foreground="{StaticResource TextBrush}"
+                               Opacity="0.6"
+                               FontSize="14"
+                               VerticalAlignment="Center"
+                               Margin="0 0 10 0"/>
+                    <ToggleButton IsChecked="{Binding IsRangeMode, Mode=TwoWay}"
+                                  Style="{StaticResource AnimatedToggleSwitch}"
+                                  VerticalAlignment="Center"/>
+                    <TextBlock Text="Проміжок дат"
+                               Foreground="{StaticResource TextBrush}"
+                               Opacity="0.6"
+                               FontSize="14"
+                               VerticalAlignment="Center"
+                               Margin="10 0 0 0"/>
+                </StackPanel>
 
-            <!-- Проміжок -->
-            <StackPanel Orientation="Horizontal"
-                        Margin="0 0 0 20"
-                        HorizontalAlignment="Left"
-                        Visibility="{Binding IsRangeMode, Converter={StaticResource BooleanToVisibilityConverter}}">
-                <DatePicker SelectedDate="{Binding StartDate, Mode=TwoWay}"
+                <!-- Один день -->
+                <DatePicker SelectedDate="{Binding SelectedDate, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                             DisplayDateStart="{Binding MinDate}"
                             DisplayDateEnd="{x:Static sys:DateTime.Today}"
                             Width="116"
-                            Style="{StaticResource CustomDatePicker}"/>
-                <DatePicker SelectedDate="{Binding EndDate, Mode=TwoWay}"
-                            DisplayDateStart="{Binding StartDate}"
-                            DisplayDateEnd="{x:Static sys:DateTime.Today}"
-                            Width="116"
-                            Margin="15,0,0,0"
-                            Style="{StaticResource CustomDatePicker}"/>
-            </StackPanel>
+                            HorizontalAlignment="Left"
+                            VerticalAlignment="Center"
+                            Style="{StaticResource CustomDatePicker}"
+                            Visibility="{Binding IsRangeMode, Converter={StaticResource InverseBooleanToVisibilityConverter}}"/>
 
+                <!-- Проміжок -->
+                <StackPanel Orientation="Horizontal"
+                            VerticalAlignment="Center"
+                            Visibility="{Binding IsRangeMode, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <DatePicker SelectedDate="{Binding StartDate, Mode=TwoWay}"
+                                DisplayDateStart="{Binding MinDate}"
+                                DisplayDateEnd="{x:Static sys:DateTime.Today}"
+                                Width="116"
+                                Style="{StaticResource CustomDatePicker}"/>
+                    <DatePicker SelectedDate="{Binding EndDate, Mode=TwoWay}"
+                                DisplayDateStart="{Binding StartDate}"
+                                DisplayDateEnd="{x:Static sys:DateTime.Today}"
+                                Width="116"
+                                Margin="15,0,0,0"
+                                Style="{StaticResource CustomDatePicker}"/>
+                </StackPanel>
+            </WrapPanel>
+
+            <TextBlock Text="{Binding ComputerTimeText}"
+                       FontSize="14"
+                       Foreground="{StaticResource MutedTextBrush}"
+                       Margin="0 0 0 16"
+                       ToolTip="Хвилини, коли ви були хоча б за одним пристроєм. Одночасна робота на кількох пристроях рахується один раз."/>
+
+            <Border Style="{StaticResource CardStyle}" Margin="0 0 0 16">
+            <StackPanel>
             <!-- Графік -->
             <lvc:CartesianChart x:Name="chart"
                                 Series="{Binding Series}"
                                 XAxes="{Binding XAxes}"
                                 YAxes="{Binding YAxes}"
                                 TooltipPosition="Top"
-                                Height="300"
-                                Margin="0 0 0 30">
+                                Height="280"
+                                Margin="0 0 0 12">
                 <lvc:CartesianChart.Tooltip>
                     <local:CustomTooltip/>
                 </lvc:CartesianChart.Tooltip>
             </lvc:CartesianChart>
 
             <!-- Легенда -->
-            <StackPanel Orientation="Horizontal" Margin="0 0 0 30">
+            <StackPanel Orientation="Horizontal">
                 <StackPanel Orientation="Horizontal" Margin="0,0,20,0">
-                    <Rectangle Width="20" Height="20" Fill="{StaticResource ProductiveBrush}" Margin="0,0,5,0"/>
+                    <Rectangle Width="12" Height="12" RadiusX="3" RadiusY="3" Fill="{StaticResource ProductiveBrush}" Margin="0,0,5,0"/>
                     <TextBlock Text="Продуктивні" VerticalAlignment="Center" Foreground="White"/>
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" Margin="0,0,20,0">
-                    <Rectangle Width="20" Height="20" Fill="{StaticResource NeutralBrush}" Margin="0,0,5,0"/>
+                    <Rectangle Width="12" Height="12" RadiusX="3" RadiusY="3" Fill="{StaticResource NeutralBrush}" Margin="0,0,5,0"/>
                     <TextBlock Text="Суміжні" VerticalAlignment="Center" Foreground="White"/>
                 </StackPanel>
                 <StackPanel Orientation="Horizontal">
-                    <Rectangle Width="20" Height="20" Fill="{StaticResource UnproductiveBrush}" Margin="0,0,5,0"/>
+                    <Rectangle Width="12" Height="12" RadiusX="3" RadiusY="3" Fill="{StaticResource UnproductiveBrush}" Margin="0,0,5,0"/>
                     <TextBlock Text="Непродуктивні" VerticalAlignment="Center" Foreground="White"/>
                 </StackPanel>
             </StackPanel>
 
+            </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource CardStyle}">
+            <StackPanel>
             <!-- Список програм -->
             <TextBlock Text="Розподіл часу по програмах за день"
-                       FontSize="16"
-                       FontWeight="Bold"
+                       FontSize="15"
+                       FontWeight="SemiBold"
                        Foreground="White"
-                       Margin="0 0 0 10"/>
+                       Margin="0 0 0 12"/>
 
             <ItemsControl ItemsSource="{Binding DailyPrograms}">
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>
                         <Grid Margin="0 0 0 8">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="300"/>
+                                <ColumnDefinition Width="260"/>
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="100"/>
                             </Grid.ColumnDefinitions>
@@ -125,13 +136,13 @@
                                 <TextBlock Text="{Binding DisplayName}"
                                Foreground="White"
                                FontWeight="SemiBold"
-                               FontSize="16"
+                               FontSize="14"
                                TextTrimming="CharacterEllipsis"
                                ToolTip="{Binding DisplayLabel}"/>
                             </StackPanel>
 
                             <!-- Двухцветный прогрессбар -->
-                            <Grid Grid.Column="1" Height="16" Margin="10 0" Background="#333">
+                            <Grid Grid.Column="1" Height="10" Margin="10 0" Background="{StaticResource NavActiveBrush}">
                                 <Grid HorizontalAlignment="Stretch" x:Name="ProgressGrid">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition>
@@ -154,10 +165,10 @@
 
                                     <Rectangle Grid.Column="0"
                                    Fill="{Binding ActiveBrush}"
-                                   Height="16"/>
+                                   Height="10"/>
                                     <Rectangle Grid.Column="1"
                                    Fill="{Binding PassiveBrush}"
-                                   Height="16"/>
+                                   Height="10"/>
                                 </Grid>
                             </Grid>
 
@@ -178,6 +189,8 @@
                     </DataTemplate>
                 </ItemsControl.ItemTemplate>
             </ItemsControl>
+            </StackPanel>
+            </Border>
 
 
 

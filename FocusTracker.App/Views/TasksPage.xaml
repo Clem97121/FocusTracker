@@ -90,7 +90,7 @@
                             </ItemsControl.ItemsPanel>
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
-                                    <Border Background="{StaticResource SecondAccentBrush}" CornerRadius="6" Padding="6" Margin="4" MinWidth="140">
+                                    <Border Background="{StaticResource NavActiveBrush}" CornerRadius="6" Padding="6" Margin="4" MinWidth="140">
                                         <StackPanel Orientation="Horizontal">
                                             <Image Width="16" Height="16"
                                                    Margin="0 0 4 0"
@@ -125,14 +125,14 @@
                     </ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
-                            <Border Background="{StaticResource SecondAccentBrush}" Padding="10" CornerRadius="10" Margin="10" MinWidth="280" MaxWidth="350">
+                            <Border Background="{StaticResource CardBrush}" Padding="16 12" CornerRadius="12" Margin="0 0 12 12" MinWidth="280" MaxWidth="350">
                                 <StackPanel>
-                                    <TextBlock Text="{Binding Title}" FontWeight="Bold" FontSize="16" Foreground="White"/>
-                                    <TextBlock Text="{Binding Skill.Name}" FontSize="12" Foreground="LightGray"/>
+                                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="15" Foreground="White" TextWrapping="Wrap"/>
+                                    <TextBlock Text="{Binding Skill.Name}" FontSize="12" Foreground="{StaticResource MutedTextBrush}"/>
                                     <TextBlock Text="{Binding Description}" FontSize="12" Foreground="White" Margin="0 4 0 4"/>
-                                    <TextBlock Text="{Binding CreatedAt, Converter={StaticResource IsoStringToDateTimeConverter}}" FontSize="12" Foreground="LightGray"/>
-                                    <TextBlock Text="{Binding EstimatedMinutes, StringFormat=⏱ Час: {0} хв}" FontSize="12" Foreground="White"/>
-                                    <TextBlock Text="{Binding Difficulty, StringFormat=🔊 Складність: {0}}" FontSize="12" Foreground="White"/>
+                                    <TextBlock Text="{Binding CreatedAt, Converter={StaticResource IsoStringToDateTimeConverter}}" FontSize="12" Foreground="{StaticResource MutedTextBrush}"/>
+                                    <TextBlock Text="{Binding EstimatedMinutes, StringFormat=Час: {0} хв}" FontSize="12" Foreground="White"/>
+                                    <TextBlock Text="{Binding Difficulty, StringFormat=Складність: {0}}" FontSize="12" Foreground="White"/>
 
                                     <ItemsControl ItemsSource="{Binding Programs}">
                                         <ItemsControl.ItemsPanel>
@@ -154,9 +154,9 @@
                                     </ItemsControl>
 
                                     <StackPanel Orientation="Horizontal" Margin="0 6 0 0">
-                                        <Button Content="✎" Style="{StaticResource IconButtonStyle}" Click="EditTask_Click" Tag="{Binding}"/>
-                                        <Button Content="🗑" Style="{StaticResource DangerIconButtonStyle}" Click="DeleteTask_Click" Tag="{Binding}"/>
-                                        <Button Content="✔" Style="{StaticResource SuccessIconButtonStyle}" Click="CompleteTask_Click" Tag="{Binding}"/>
+                                        <Button Content="&#xE70F;" FontFamily="Segoe MDL2 Assets" FontWeight="Normal" ToolTip="Редагувати" Style="{StaticResource IconButtonStyle}" Click="EditTask_Click" Tag="{Binding}"/>
+                                        <Button Content="&#xE74D;" FontFamily="Segoe MDL2 Assets" FontWeight="Normal" ToolTip="Видалити" Style="{StaticResource DangerIconButtonStyle}" Click="DeleteTask_Click" Tag="{Binding}"/>
+                                        <Button Content="&#xE73E;" FontFamily="Segoe MDL2 Assets" FontWeight="Normal" ToolTip="Виконано" Style="{StaticResource SuccessIconButtonStyle}" Click="CompleteTask_Click" Tag="{Binding}"/>
                                     </StackPanel>
                                 </StackPanel>
                             </Border>
@@ -225,7 +225,7 @@
                         </ItemsControl.ItemsPanel>
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
-                                <Border Background="{StaticResource SecondAccentBrush}"
+                                <Border Background="{StaticResource CardBrush}"
             CornerRadius="10"
             Padding="10"
             Margin="10"
@@ -235,13 +235,13 @@
             BorderThickness="1">
                                     <StackPanel>
                                         <TextBlock Text="{Binding Title}" FontWeight="Bold" FontSize="14" Foreground="White"/>
-                                        <TextBlock Text="{Binding Skill.Name}" FontSize="12" Foreground="LightGray"/>
+                                        <TextBlock Text="{Binding Skill.Name}" FontSize="12" Foreground="{StaticResource MutedTextBrush}"/>
                                         <TextBlock Text="{Binding Description}" FontSize="12" Foreground="White" Margin="0 4 0 4"/>
                                         <TextBlock Text="{Binding CreatedAt, Converter={StaticResource IsoStringToDateTimeConverter}}"
                        FontSize="12" Foreground="{StaticResource MutedTextBrush}"/>
-                                        <TextBlock Text="{Binding EstimatedMinutes, StringFormat=⏱ Час: {0} хв}" FontSize="12" Foreground="White"/>
-                                        <TextBlock Text="{Binding Difficulty, StringFormat=🔊 Складність: {0}}" FontSize="12" Foreground="White"/>
-                                        <TextBlock Text="{Binding EarnedXp, StringFormat=🏅 Досвід: {0} XP}" FontSize="12" Foreground="White"/>
+                                        <TextBlock Text="{Binding EstimatedMinutes, StringFormat=Час: {0} хв}" FontSize="12" Foreground="White"/>
+                                        <TextBlock Text="{Binding Difficulty, StringFormat=Складність: {0}}" FontSize="12" Foreground="White"/>
+                                        <TextBlock Text="{Binding EarnedXp, StringFormat=Досвід: {0} XP}" FontSize="12" Foreground="White"/>
                                         <TextBlock Text="{Binding ActiveSeconds, StringFormat=⌛ Активний час: {0} с}" FontSize="12" Foreground="White"/>
 
                                         <!-- Добавляем список использованных программ -->

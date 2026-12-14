@@ -19,8 +19,10 @@ namespace FocusTracker.App.Views
         {
             public HorizontalAlignment Alignment => FromUser ? HorizontalAlignment.Right : HorizontalAlignment.Left;
             public Brush Background => FromUser
-                ? (Brush)Application.Current.FindResource("SecondAccentBrush")
-                : (Brush)Application.Current.FindResource("AccentBrush");
+                ? UserBubble
+                : (Brush)Application.Current.FindResource("CardBrush");
+
+            private static readonly Brush UserBubble = new SolidColorBrush(Color.FromRgb(0x2A, 0x3A, 0x55));
         }
 
         // Спільна розмова з бази; завантажується заново при кожному відкритті сторінки
