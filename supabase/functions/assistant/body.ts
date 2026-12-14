@@ -1,8 +1,11 @@
 // Тіло користувача: сон і їжа. Ще одне джерело даних для Коуча — таблиці + інструменти + опис у контексті.
 //
-// Сон: оцінюємо сам — найдовша перерва без активності на всіх пристроях (ft_activity, хвилини присутності
+// Сон: якщо телефон передав сесію сну з Health Connect (її пише інша програма, напр. Samsung Health) —
+//   беремо її. Інакше оцінюємо сам — найдовша перерва без активності на всіх пристроях (ft_activity, хвилини присутності
 //   ПК і телефона) у вікні з 18:00 попереднього дня до 18:00 дня пробудження. Якщо користувач сам сказав,
-//   коли спав, — запис у ft_sleep (log_sleep) важливіший за оцінку.
+//   коли спав, — запис у ft_sleep (log_sleep) важливіший за все інше.
+// Кроки: телефон сам рахує їх датчиком і кладе в Health Connect; застосунок на телефоні передає суму
+//   за кожен день у ft_health_steps (ft_health_sleep — сесії сну). Обидві таблиці пише телефон, тож їм потрібен запис.
 // Їжа: користувач пише чи фотографує їжу в чат, Коуч записує її через log_meal у ft_meals.
 // Фото з чату телефона лежить у ft_assistant_messages.image (base64 JPEG) і потрапляє до моделі як зображення.
 
@@ -39,6 +42,25 @@ export async function ensureBodySchema(sql: Sql) {
       created_at timestamptz not null default now()
     );
     create index if not exists ft_meals_at on public.ft_meals (at);
+    create table if not exists public.ft_health_steps (
+      device_id uuid not null,
+      date date not null,
+      steps integer not null,
+      updated_at timestamptz not null default now(),
+      primary key (device_id, date)
+    );
+    create table if not exists public.ft_health_sleep (
+      device_id uuid not null,
+      start_at timestamptz not null,
+      end_at timestamptz not null,
+      asleep_minutes integer,
+      source text not null default '',
+      title text,
+      updated_at timestamptz not null default now(),
+      primary key (device_id, start_at)
+    );
+    alter table public.ft_health_steps enable row level security;
+    alter table public.ft_health_sleep enable row level security;
     alter table public.ft_sleep enable row level security;
     alter table public.ft_meals enable row level security;
     alter table public.ft_assistant_messages add column if not exists image text;
@@ -48,6 +70,14 @@ export async function ensureBodySchema(sql: Sql) {
         create policy ft_owner_read on public.ft_sleep for select to authenticated using (public.ft_is_owner());
         drop policy if exists ft_owner_read on public.ft_meals;
         create policy ft_owner_read on public.ft_meals for select to authenticated using (public.ft_is_owner());
+        revoke all on public.ft_health_steps, public.ft_health_sleep from anon;
+        grant select, insert, update, delete on public.ft_health_steps, public.ft_health_sleep to authenticated;
+        drop policy if exists ft_owner_all on public.ft_health_steps;
+        create policy ft_owner_all on public.ft_health_steps for all to authenticated
+          using (public.ft_is_owner()) with check (public.ft_is_owner());
+        drop policy if exists ft_owner_all on public.ft_health_sleep;
+        create policy ft_owner_all on public.ft_health_sleep for all to authenticated
+          using (public.ft_is_owner()) with check (public.ft_is_owner());
       end if;
     end $$;`);
   schemaReady = true;
@@ -62,6 +92,8 @@ export async function describeBody(
   await ensureBodySchema(sql);
   return `## Сон (останні ночі; дата — день пробудження)
 ${await describeSleep(sql, tz, today)}
+## Кроки (телефон рахує сам, за календарними днями)
+${await describeSteps(sql, tz, localNow(tz).date)}
 ## Їжа сьогодні
 ${await describeMeals(sql, tz, today, dayOf)}`;
 }
@@ -86,6 +118,8 @@ async function describeSleep(sql: Sql, tz: string, today: string): Promise<strin
     from public.ft_sleep where date > ${first}::date and date <= ${today}::date`;
   const byDate = new Map(logged.map((r) => [r.date as string, r]));
 
+  const phone = await loadPhoneSleep(sql, tz, first, today);
+
   const now = localNow(tz);
   const lines: string[] = [];
   for (let i = NIGHTS_IN_CONTEXT - 1; i >= 0; i--) {
@@ -97,12 +131,88 @@ async function describeSleep(sql: Sql, tz: string, today: string): Promise<strin
       lines.push(`- ${label}: ${user.bed}–${user.wake} (${hm(Number(user.seconds) / 60)}), зі слів користувача${extra ? "; " + extra : ""}`);
       continue;
     }
+    const fromPhone = phone.get(date);
+    if (fromPhone) {
+      const asleep = fromPhone.asleep !== null ? `, з них спав ${hm(fromPhone.asleep)}` : "";
+      lines.push(`- ${label}: ${fromPhone.bed.slice(11)}–${fromPhone.wake.slice(11)} (${hm(fromPhone.minutes)}${asleep}), з телефона (${fromPhone.source || "Health Connect"})`);
+      continue;
+    }
     const sleep = estimateSleep(merged, date, now);
     lines.push(sleep
       ? `- ${label}: ~${clock(sleep.start)}–${clock(sleep.end)} (${hm(sleep.end - sleep.start)}), оцінка за неактивністю пристроїв`
       : `- ${label}: невідомо`);
   }
   return lines.join("\n") + "\n(Оцінка — це перерва, коли не торкався ні ПК, ні телефона: могла бути й прогулянка без телефона.)\n";
+}
+
+export interface PhoneSleep {
+  // Локальний час «YYYY-MM-DDTHH:MM»
+  bed: string;
+  wake: string;
+  minutes: number;
+  asleep: number | null;
+  source: string;
+}
+
+// Сесії сну з Health Connect (ft_health_sleep): дата пробудження → найдовша сесія, що закінчилась у цей день
+// (коротші — денна дрімота). Таблиці ще може не бути — тоді порожньо.
+export async function loadPhoneSleep(sql: Sql, tz: string, first: string, last: string): Promise<Map<string, PhoneSleep>> {
+  const result = new Map<string, PhoneSleep>();
+  try {
+    const rows = await sql`
+      select to_char(start_at at time zone ${tz}, 'YYYY-MM-DD"T"HH24:MI') as bed,
+             to_char(end_at at time zone ${tz}, 'YYYY-MM-DD"T"HH24:MI') as wake,
+             (extract(epoch from end_at - start_at) / 60)::int as minutes, asleep_minutes, source
+      from public.ft_health_sleep
+      where (end_at at time zone ${tz})::date between ${first}::date and ${last}::date and end_at <= now()
+        and end_at - start_at >= interval '2 hours'
+      order by end_at - start_at desc`;
+    for (const r of rows) {
+      const date = (r.wake as string).slice(0, 10);
+      if (result.has(date)) continue;
+      result.set(date, {
+        bed: r.bed as string, wake: r.wake as string, minutes: Number(r.minutes),
+        asleep: r.asleep_minutes === null ? null : Number(r.asleep_minutes), source: sourceName(r.source as string),
+      });
+    }
+  } catch {
+    // ft_health_sleep ще не створена
+  }
+  return result;
+}
+
+function sourceName(pkg: string): string {
+  const known: Record<string, string> = {
+    "com.sec.android.app.shealth": "Samsung Health",
+    "com.google.android.apps.fitness": "Google Fit",
+    "com.urbandroid.sleep": "Sleep as Android",
+    "com.google.android.apps.wellbeing": "Режим сну",
+  };
+  return known[pkg] ?? pkg;
+}
+
+async function describeSteps(sql: Sql, tz: string, today: string): Promise<string> {
+  let rows: Record<string, unknown>[] = [];
+  try {
+    // Кілька телефонів — беремо більший підрахунок за день, а не суму (той самий день не ходять двічі)
+    rows = await sql`
+      select date::text as date, max(steps)::int as steps, max(updated_at) as updated_at
+      from public.ft_health_steps where date between ${addDays(today, -6)}::date and ${today}::date
+      group by date order by date`;
+  } catch {
+    // таблиці ще немає
+  }
+  if (rows.length === 0) return "(немає даних: на телефоні не дано доступ до кроків у Health Connect)\n";
+  const byDate = new Map(rows.map((r) => [r.date as string, Number(r.steps)]));
+  const lines = [];
+  for (let i = 6; i >= 0; i--) {
+    const date = addDays(today, -i);
+    const steps = byDate.get(date);
+    lines.push(`${date.slice(8, 10)}.${date.slice(5, 7)}: ${steps === undefined ? "—" : steps.toLocaleString("uk-UA")}`);
+  }
+  const last = rows.find((r) => r.date === today)?.updated_at as Date | undefined;
+  const asOf = last ? ` (сьогодні — станом на ${new Intl.DateTimeFormat("uk-UA", { timeZone: tz, hour: "2-digit", minute: "2-digit" }).format(last)})` : "";
+  return lines.join("; ") + asOf + "\n";
 }
 
 // Найдовша перерва без активності у вікні; хвилини рахуються від 00:00 попереднього календарного дня.

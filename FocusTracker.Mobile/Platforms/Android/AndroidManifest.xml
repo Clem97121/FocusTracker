@@ -16,6 +16,10 @@
 	<!-- «Поверх інших програм»: лише щоб фонова служба могла згорнути заблоковану програму на робочий стіл.
 	     Вікон поверх інших програм застосунок не показує -->
 	<uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+	<!-- Кроки й сон для Коуча з Health Connect (лише читання; кроки телефон рахує сам, без годинника) -->
+	<uses-permission android:name="android.permission.health.READ_STEPS" />
+	<uses-permission android:name="android.permission.health.READ_SLEEP" />
+	<uses-permission android:name="android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND" />
 	<!-- Фото їжі для Коуча з камери -->
 	<uses-permission android:name="android.permission.CAMERA" />
 	<queries>
