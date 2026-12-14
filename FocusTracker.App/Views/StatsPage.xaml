@@ -31,6 +31,29 @@
             </Grid>
         </DataTemplate>
 
+        <!-- Підказка: заголовок і програми з кольором категорії -->
+        <DataTemplate x:Key="TipContent">
+            <StackPanel MinWidth="200">
+                <TextBlock Text="{Binding Header}" FontWeight="SemiBold" Margin="0 0 0 6"/>
+                <ItemsControl ItemsSource="{Binding Lines}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Grid Margin="0 1">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="14"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <Ellipse Width="8" Height="8" Fill="{Binding Dot}" HorizontalAlignment="Left" VerticalAlignment="Center"/>
+                                <TextBlock Grid.Column="1" Text="{Binding Title}" Margin="0 0 16 0" MaxWidth="220" TextTrimming="CharacterEllipsis"/>
+                                <TextBlock Grid.Column="2" Text="{Binding Value}" HorizontalAlignment="Right"/>
+                            </Grid>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </DataTemplate>
+
         <Style x:Key="CardTitle" TargetType="TextBlock">
             <Setter Property="FontSize" Value="15"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
@@ -68,7 +91,7 @@
                     <Button Style="{StaticResource IconButtonStyle}" Width="32" Height="32" Command="{Binding NextCommand}"
                             IsEnabled="{Binding CanGoNext}"
                             FontFamily="Segoe MDL2 Assets" Content="&#xE76C;" ToolTip="Далі"/>
-                    <Button Style="{StaticResource IconButtonStyle}" Height="32" Padding="12 0" Margin="8 0 0 0"
+                    <Button Style="{StaticResource IconButtonStyle}" Height="32" Width="90" Margin="8 0 0 0"
                             Command="{Binding TodayCommand}" Content="Сьогодні"/>
                 </StackPanel>
 
@@ -128,8 +151,18 @@
                                         </ItemsControl.ItemsPanel>
                                         <ItemsControl.ItemTemplate>
                                             <DataTemplate>
-                                                <Border Height="22" Margin="1 0" CornerRadius="3" Background="{Binding Fill}"
-                                                        Opacity="{Binding Opacity}" ToolTip="{Binding Tip}"/>
+                                                <Grid Margin="1 0" Cursor="Hand" ToolTipService.InitialShowDelay="150">
+                                                    <Grid.ToolTip>
+                                                        <ToolTip Content="{Binding}" ContentTemplate="{StaticResource TipContent}"/>
+                                                    </Grid.ToolTip>
+                                                    <Grid.InputBindings>
+                                                        <MouseBinding MouseAction="LeftClick" CommandParameter="{Binding Hour}"
+                                                                      Command="{Binding DataContext.SelectHourCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"/>
+                                                    </Grid.InputBindings>
+                                                    <Border Height="22" CornerRadius="3" Background="{Binding Fill}" Opacity="{Binding Opacity}"/>
+                                                    <Border Height="22" CornerRadius="3" BorderBrush="{StaticResource TextBrush}" BorderThickness="2"
+                                                            Visibility="{Binding Selected, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                                                </Grid>
                                             </DataTemplate>
                                         </ItemsControl.ItemTemplate>
                                     </ItemsControl>
@@ -177,7 +210,25 @@
                         </ItemsControl.ItemsPanel>
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
-                                <StackPanel Margin="2 0" Background="Transparent" ToolTip="{Binding Tip}">
+                                <Border Margin="1 0" Padding="1 0" CornerRadius="4" Cursor="Hand" ToolTipService.InitialShowDelay="150">
+                                    <Border.ToolTip>
+                                        <ToolTip Content="{Binding}" ContentTemplate="{StaticResource TipContent}"/>
+                                    </Border.ToolTip>
+                                    <Border.InputBindings>
+                                        <MouseBinding MouseAction="LeftClick" CommandParameter="{Binding Hour}"
+                                                      Command="{Binding DataContext.SelectHourCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"/>
+                                    </Border.InputBindings>
+                                    <Border.Style>
+                                        <Style TargetType="Border">
+                                            <Setter Property="Background" Value="Transparent"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding Selected}" Value="True">
+                                                    <Setter Property="Background" Value="{StaticResource NavActiveBrush}"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Border.Style>
+                                <StackPanel>
                                     <TextBlock Text="{Binding Top}" Foreground="{StaticResource MutedTextBrush}" FontSize="11"
                                                HorizontalAlignment="Center" Height="16"/>
                                     <Grid Height="150">
@@ -192,6 +243,7 @@
                                     <TextBlock Text="{Binding Label}" Foreground="{StaticResource MutedTextBrush}" FontSize="11"
                                                HorizontalAlignment="Center" Margin="0 4 0 0"/>
                                 </StackPanel>
+                                </Border>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
@@ -209,8 +261,16 @@
 
                 <Border Style="{StaticResource CardStyle}" Margin="0 0 10 10" VerticalAlignment="Top">
                     <StackPanel>
-                        <TextBlock Text="Програми" Style="{StaticResource CardTitle}"/>
+                        <DockPanel Margin="0 0 0 12">
+                            <Button DockPanel.Dock="Right" Style="{StaticResource IconButtonStyle}" Height="28" Width="140"
+                                    Content="Увесь день" Command="{Binding ClearHourCommand}"
+                                    Visibility="{Binding HasHourFilter, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                            <TextBlock Text="{Binding AppsTitle}" Style="{StaticResource CardTitle}" Margin="0" VerticalAlignment="Center"/>
+                        </DockPanel>
                         <ItemsControl ItemsSource="{Binding Apps}" ItemTemplate="{StaticResource BarRowTemplate}"/>
+                        <TextBlock Text="Наведи на годину, щоб побачити програми, або натисни, щоб відфільтрувати список."
+                                   Foreground="{StaticResource MutedTextBrush}" FontSize="11" Margin="0 4 0 0" TextWrapping="Wrap"
+                                   Visibility="{Binding ShowLanes, Converter={StaticResource BooleanToVisibilityConverter}}"/>
                     </StackPanel>
                 </Border>
 
@@ -238,14 +298,6 @@
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
                             <TextBlock Text="порівняно з попереднім періодом" Foreground="{StaticResource MutedTextBrush}" FontSize="11"/>
-                        </StackPanel>
-                    </Border>
-
-                    <Border Style="{StaticResource CardStyle}" Margin="0 0 10 10"
-                            Visibility="{Binding HasSites, Converter={StaticResource BooleanToVisibilityConverter}}">
-                        <StackPanel>
-                            <TextBlock Text="Сайти" Style="{StaticResource CardTitle}"/>
-                            <ItemsControl ItemsSource="{Binding Sites}" ItemTemplate="{StaticResource BarRowTemplate}"/>
                         </StackPanel>
                     </Border>
 
