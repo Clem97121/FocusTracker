@@ -32,6 +32,7 @@ import { describeReceipts, executeReceiptTool, receiptTools } from "./receipts.t
 import { bodyTools, describeBody, ensureBodySchema, executeBodyTool } from "./body.ts";
 import { type UserDay, userDay } from "./day.ts";
 import { indexMemory } from "./semantic.ts";
+import { cleanupPlaces, describePlaces, executePlaceTool, placeTools } from "./places.ts";
 import { describeScreens, describeScreensRecent, ensureScreensSchema } from "./screens.ts";
 import { describeLongTerm, ensureHistorySchema, executeHistoryTool, historyTools, refreshDays, summarizeNext, summaryDue } from "./history.ts";
 import { CONSOLIDATE_TASK, RECONCILE_TASK, describeMemory, ensureMemorySchema, executeMemoryTool, journalTool, memoryTools } from "./memory.ts";
@@ -177,6 +178,7 @@ async function tick(): Promise<string> {
     await ensureMemorySchema(sql);
     await ensureProgramsSchema(sql);
     await ensureBodySchema(sql);
+    await cleanupPlaces(sql).catch((e) => console.error("місця", e));
 
     const now = new Date();
     const local = zoned(now, settings.timeZone);
@@ -352,6 +354,12 @@ function systemPrompt(name: string): string {
   запропонувати прогулянку як перерву (замість гри), але не щодня й без лекцій; телефон лишився вдома — кроків не буде.
   Зв'язуй це з днем: мало сну чи не їв до вечора — це пояснює млявість, тож порада «поїж» чи «ляж раніше»
   інколи корисніша за ще одне нагадування про ціль. Але не нав'язуйся: не питай про їжу частіше ніж раз на день.
+- Якщо є розділ «Де він був» — це геолокація телефона (точка раз на ~15 хв, пропуски — телефон спав чи без мережі).
+  Невідоме місце, де він провів помітний час (особливо вночі — найімовірніше дім), можна один раз коротко
+  спитати й назвати через name_place («де ти був о 15:00?»); коли він сам каже «я вдома», «я в залі» — одразу
+  name_place з правильним kind. Використовуй це як контекст: цілий день не виходив з дому — запропонуй вийти
+  пройтись як перерву; був у залі — зарахуй як рух; був на роботі чи в університеті — це пояснює менше часу за ПК.
+  Не коментуй кожне переміщення й не стеж уголос — лише коли це справді доречно.
 - Якщо є розділ «Покупки» — це його чеки: що купує з їжі (солодке, енергетики, фастфуд) і скільки витрачає.
   Використовуй це як контекст до їжі й самопочуття; купівля — не те саме, що з'їв. Про гроші не моралізуй,
   якщо цього немає в його цілях чи він сам не питає. Старіші покупки — search_purchases.
@@ -458,7 +466,7 @@ function tools(kind: Kind, s: Settings): BetaTool[] {
   list.push(...entityTools);
   if (kind === "chat") list.push(...programTools);
   list.push(...memoryTools, ...historyTools);
-  if (kind === "chat" || kind === "review") list.push(...bodyTools, ...receiptTools);
+  if (kind === "chat" || kind === "review") list.push(...bodyTools, ...receiptTools, ...placeTools);
   if (kind === "review") list.push(journalTool);
   return list;
 }
@@ -699,7 +707,7 @@ async function executeTool(
     default: {
       const result = await executeEntityTool(sql, name, input) ?? await executeProgramTool(sql, name, input)
         ?? await executeMemoryTool(sql, name, input, today)
-        ?? await executeHistoryTool(sql, name, input, s.timeZone) ?? await executeBodyTool(sql, name, input, s.timeZone, today) ?? await executeReceiptTool(name, input, today);
+        ?? await executeHistoryTool(sql, name, input, s.timeZone) ?? await executeBodyTool(sql, name, input, s.timeZone, today) ?? await executePlaceTool(sql, name, input, s.timeZone) ?? await executeReceiptTool(name, input, today);
       if (result !== null) return result;
       throw new Error(`Невідомий інструмент ${name}`);
     }
@@ -883,6 +891,8 @@ async function describeNow(s: Settings, active: Presence | null, day: UserDay): 
   out.push(await describeWeek(day));
 
   out.push(await describeBody(sql, tz, day.day, day.dayOf));
+  const places = await describePlaces(sql, tz, day.start).catch((e) => (console.error("місця", e), ""));
+  if (places) out.push(places);
   out.push(await describeReceipts(day.day));
 
   out.push("## Задачі");

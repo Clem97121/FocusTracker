@@ -20,6 +20,7 @@ public class MainPage : ContentPage
     private readonly Button _sync = new() { Text = "Синхронізувати зараз" };
     private readonly Button _blocker = new() { Text = "Дозволити згортати програми у фокус-режимі" };
     private readonly Button _health = new() { Text = "Кроки й сон для Коуча (Health Connect)" };
+    private readonly Button _location = new();
     private readonly Label _focus = new() { TextColor = Color.FromArgb("#6EA8FE"), FontAttributes = FontAttributes.Bold };
     private readonly Entry _deviceName = new() { Placeholder = "Назва пристрою" };
     private readonly Label _total = new() { FontSize = 28, FontAttributes = FontAttributes.Bold };
@@ -51,6 +52,7 @@ public class MainPage : ContentPage
             else HealthData.RequestPermissions(Platform.CurrentActivity!);
             Preferences.Set("health.asked", true);
         };
+        _location.Clicked += async (_, _) => await ToggleLocationAsync();
         _sync.Clicked += async (_, _) => await SyncAndLoadAsync();
         _refresh.Command = new Command(async () => await SyncAndLoadAsync());
         _update.Clicked += async (_, _) => await InstallUpdateAsync();
@@ -90,7 +92,7 @@ public class MainPage : ContentPage
                     CardOf(new Label { Text = "Найбільше часу", FontSize = 15, FontAttributes = FontAttributes.Bold }, _apps),
                     CardOf(
                         new Label { Text = "Телефон", FontSize = 15, FontAttributes = FontAttributes.Bold },
-                        _status, _permission, _blocker, _health, _sync,
+                        _status, _permission, _blocker, _health, _location, _sync,
                         new Label { Text = "Назва цього телефону", TextColor = Muted, FontSize = 13 }, _deviceName),
                 }
             }
@@ -169,6 +171,7 @@ public class MainPage : ContentPage
         _permission.IsVisible = !hasPermission;
         _blocker.IsVisible = !FocusGuardService.CanMinimize(Platform.AppContext);
         _health.IsVisible = HealthData.IsSupported && !HealthData.HasStepsPermission(Platform.AppContext);
+        UpdateLocationButton();
         try
         {
             if (hasPermission)
@@ -191,11 +194,61 @@ public class MainPage : ContentPage
             : "";
         _focusCard.IsVisible = FocusState.IsActive;
         _status.Text = hasPermission
-            ? $"Синхронізовано о {PhoneSync.LastSyncAt:HH:mm}. Далі — автоматично кожні 15 хвилин." + HealthLine()
+            ? $"Синхронізовано о {PhoneSync.LastSyncAt:HH:mm}. Далі — автоматично кожні 15 хвилин." + HealthLine() + LocationLine()
             : "Щоб рахувати час на телефоні, дайте FocusTracker доступ до історії використання.";
         _refresh.IsRefreshing = false;
         _sync.IsEnabled = true;
     }
+
+    private void UpdateLocationButton()
+    {
+        var context = Platform.AppContext;
+        _location.Text = !LocationData.Enabled ? "Місця для Коуча (геолокація)"
+            : !LocationData.HasForeground(context) ? "Дозволити геолокацію"
+            : !LocationData.HasBackground(context) ? "Дозволити геолокацію «Завжди»"
+            : "Вимкнути місця для Коуча";
+    }
+
+    private async Task ToggleLocationAsync()
+    {
+        var context = Platform.AppContext;
+        var activity = Platform.CurrentActivity!;
+        if (!LocationData.Enabled)
+        {
+            var ok = await DisplayAlertAsync("Місця для Коуча",
+                "Раз на 15 хвилин телефон передаватиме одну точку геолокації (за Wi-Fi й мережею, без постійного GPS, " +
+                "з точністю ~10 м), щоб Коуч знав, де ви були: вдома, на вулиці, в залі, в магазині. Маршрут не будується, " +
+                "точки зберігаються 14 днів у вашій базі Supabase. Назвіть місце в чаті («я вдома», «це мій зал») — " +
+                "Коуч його запам'ятає.\n\nПотрібен дозвіл на геолокацію, а щоб працювало із закритим застосунком — " +
+                "«Дозволити завжди». Android інколи показуватиме нагадування, що програма бачить геолокацію у фоні — це нормально. " +
+                "Вимкнути можна цією ж кнопкою.",
+                "Увімкнути", "Скасувати");
+            if (!ok) return;
+            LocationData.Enabled = true;
+            LocationData.RequestPermissions(activity);
+        }
+        else if (!LocationData.HasForeground(context))
+        {
+            LocationData.RequestPermissions(activity);
+        }
+        else if (!LocationData.HasBackground(context))
+        {
+            await DisplayAlertAsync("Геолокація «Завжди»",
+                "На наступному екрані виберіть «Дозволити завжди». Інакше місця передаватимуться лише тоді, коли FocusTracker відкрито.",
+                "Далі");
+            LocationData.RequestPermissions(activity);
+        }
+        else
+        {
+            if (!await DisplayAlertAsync("Місця для Коуча", "Перестати передавати геолокацію? Дозвіл можна потім забрати в налаштуваннях Android.",
+                    "Вимкнути", "Скасувати")) return;
+            LocationData.Enabled = false;
+        }
+        UpdateLocationButton();
+    }
+
+    private static string LocationLine() =>
+        LocationData.Enabled && PhoneSync.LocationStatus is { } status ? $"\nМісця для Коуча: {status}" : "";
 
     private static string HealthLine()
     {
