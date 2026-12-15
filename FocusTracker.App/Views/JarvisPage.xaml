@@ -8,6 +8,8 @@
         <!-- Стан і дії -->
         <StackPanel DockPanel.Dock="Top" Margin="0 0 0 10">
             <TextBlock x:Name="StatusText" Foreground="{StaticResource MutedTextBrush}" FontSize="13" TextWrapping="Wrap"/>
+            <TextBlock x:Name="VoiceStatusText" Foreground="{StaticResource MutedTextBrush}" FontSize="13" TextWrapping="Wrap"
+                       Margin="0 4 0 0" Visibility="Collapsed"/>
             <StackPanel Orientation="Horizontal" Margin="0 10 0 0">
                 <Button x:Name="CheckNowButton"
                         Content="Що мені зараз робити?"
@@ -47,6 +49,15 @@
                     Margin="10 0 0 0"
                     Click="Send_Click"
                     Style="{StaticResource HighlightButtonStyle}"/>
+            <!-- Диктування з мікрофона ПК: розпізнається локально, текст з'являється в полі -->
+            <Button x:Name="MicButton"
+                    DockPanel.Dock="Right"
+                    Content="🎤"
+                    ToolTip="Сказати голосом (ще раз — закінчити)"
+                    Width="44" Height="30"
+                    Margin="10 0 0 0"
+                    Click="Mic_Click"
+                    Style="{StaticResource AccentButtonStyle}"/>
             <TextBox x:Name="InputBox"
                      Style="{StaticResource TextBoxStyle}"
                      KeyDown="InputBox_KeyDown"/>

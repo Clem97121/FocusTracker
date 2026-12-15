@@ -1,4 +1,5 @@
 ﻿using FocusTracker.App.Jarvis;
+using FocusTracker.App.Voice;
 using FocusTracker.Data.Cloud;
 using FocusTracker.Domain;
 using Microsoft.Extensions.DependencyInjection;
@@ -31,6 +32,7 @@ namespace FocusTracker.App.Views
 
         private readonly CloudAssistant _cloud;
         private readonly FocusMode _focus;
+        private readonly VoiceService _voice;
         private bool _sending;
 
         public JarvisPage()
@@ -38,6 +40,7 @@ namespace FocusTracker.App.Views
             InitializeComponent();
             _cloud = App.Services.GetRequiredService<CloudAssistant>();
             _focus = App.Services.GetRequiredService<FocusMode>();
+            _voice = App.Services.GetRequiredService<VoiceService>();
 
             ChatItems.ItemsSource = Chat;
             if (_cloud.IsActive)
@@ -46,8 +49,13 @@ namespace FocusTracker.App.Views
             _cloud.MessageReceived += OnMessage;
             _cloud.SettingsPulled += OnSettingsPulled;
             _focus.Changed += OnFocusChanged;
+            _voice.DictationCompleted += OnDictation;
+            _voice.StatusChanged += OnVoiceStatus;
+            OnVoiceStatus(_voice.Status);
             Unloaded += (_, _) =>
             {
+                _voice.DictationCompleted -= OnDictation;
+                _voice.StatusChanged -= OnVoiceStatus;
                 _cloud.MessageReceived -= OnMessage;
                 _cloud.SettingsPulled -= OnSettingsPulled;
                 _focus.Changed -= OnFocusChanged;
@@ -189,6 +197,28 @@ namespace FocusTracker.App.Views
             }
             EmergencyStopButton.IsEnabled = true;
         }
+
+        private void Mic_Click(object sender, RoutedEventArgs e)
+        {
+            _voice.ToggleDictation();
+            MicButton.Content = _voice.IsDictating ? "⏹" : "🎤";
+        }
+
+        // Розпізнаний текст дописуємо в поле: його можна виправити перед «Надіслати»
+        private void OnDictation(string? text) => Dispatcher.BeginInvoke(() =>
+        {
+            MicButton.Content = "🎤";
+            if (string.IsNullOrWhiteSpace(text)) return;
+            InputBox.Text = string.IsNullOrWhiteSpace(InputBox.Text) ? text : InputBox.Text.TrimEnd() + " " + text;
+            InputBox.Focus();
+            InputBox.CaretIndex = InputBox.Text.Length;
+        });
+
+        private void OnVoiceStatus(string text) => Dispatcher.BeginInvoke(() =>
+        {
+            VoiceStatusText.Text = text;
+            VoiceStatusText.Visibility = string.IsNullOrEmpty(text) ? Visibility.Collapsed : Visibility.Visible;
+        });
 
         private void InputBox_KeyDown(object sender, KeyEventArgs e)
         {

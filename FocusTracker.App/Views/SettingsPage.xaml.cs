@@ -43,6 +43,7 @@ namespace FocusTracker.App.Views
 
             LoadJarvisSettings();
             LoadScreenshotSettings();
+            LoadVoiceSettings();
             LoadWidgetSettings();
             LoadOwner();
 
@@ -358,6 +359,43 @@ namespace FocusTracker.App.Views
             {
                 AppLog.Error("Не вдалося зберегти налаштування віджета", ex);
                 LoadWidgetSettings();
+            }
+        }
+
+        private void LoadVoiceSettings()
+        {
+            var s = _settings.Current;
+            VoiceModeBox.SelectedValue = VoicePhrase.NormalizeMode(s.VoiceMode);
+            VoiceModelBox.SelectedValue = s.VoiceModel;
+            if (VoiceModelBox.SelectedIndex < 0) VoiceModelBox.SelectedIndex = 0;
+            VoiceLanguageBox.SelectedValue = s.VoiceLanguage;
+            if (VoiceLanguageBox.SelectedIndex < 0) VoiceLanguageBox.SelectedIndex = 0;
+            VoiceSpeakBox.IsChecked = s.VoiceSpeakReplies;
+        }
+
+        private void SaveVoice_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                _settings.Update(s =>
+                {
+                    s.VoiceMode = VoiceModeBox.SelectedValue as string ?? VoicePhrase.ModeOff;
+                    s.VoiceModel = VoiceModelBox.SelectedValue as string ?? "small";
+                    s.VoiceLanguage = VoiceLanguageBox.SelectedValue as string ?? "ru";
+                    s.VoiceSpeakReplies = VoiceSpeakBox.IsChecked == true;
+                });
+                LoadVoiceSettings();
+                var s = _settings.Current;
+                var voice = App.Services.GetRequiredService<Voice.VoiceService>();
+                VoiceStatusText.Text = s.VoiceMode == VoicePhrase.ModeOff ? "Збережено: мікрофон слухає лише по кнопці 🎤"
+                    : !s.JarvisEnabled || !_sync.IsConfigured ? "Збережено, але слухання працює лише з увімкненим Коучем і синхронізацією"
+                    : voice.IsListening ? "Збережено: Коуч слухає"
+                    : $"Збережено. {voice.Status}";
+            }
+            catch (Exception ex)
+            {
+                AppLog.Error("Не вдалося зберегти налаштування голосу", ex);
+                VoiceStatusText.Text = "Не вдалося зберегти";
             }
         }
 
