@@ -1,10 +1,14 @@
 ﻿using System;
+using System.Runtime.InteropServices;
 using Velopack;
 
 namespace FocusTracker.App
 {
     public static class Program
     {
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig = false)]
+        private static extern void SetCurrentProcessExplicitAppUserModelID(string appId);
+
         [STAThread]
         public static void Main(string[] args)
         {
@@ -20,6 +24,10 @@ namespace FocusTracker.App
                 Services.FocusWatchdog.Run(args);
                 return;
             }
+
+            // Власний AppUserModelID: інакше панель задач бере іконку зі старого закешованого
+            // ярлика Velopack і показує стару іконку замість іконки вікна
+            try { SetCurrentProcessExplicitAppUserModelID("FocusTracker.App.v2"); } catch { }
 
             var app = new App();
             app.InitializeComponent();
