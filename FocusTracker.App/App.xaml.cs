@@ -124,7 +124,7 @@ namespace FocusTracker.App
         {
             // Явна іконка для всіх вікон: інакше панель задач може брати стару закешовану іконку exe
             EventManager.RegisterClassHandler(typeof(Window), FrameworkElement.LoadedEvent,
-                new RoutedEventHandler((s, _) => { if (s is Window w && w.Icon == null) w.Icon = AppIcon; }));
+                new RoutedEventHandler((s, _) => { if (s is Window w) SetWindowIcon(w); }));
             const string mutexName = "FocusTrackerAppSingleton";
             bool createdNew;
             _mutex = new Mutex(true, mutexName, out createdNew);
@@ -468,7 +468,10 @@ namespace FocusTracker.App
             Services = services.BuildServiceProvider();
         }
 
-        private static System.Windows.Media.ImageSource? _appIcon;
+        // Значок вікна. Декодер і кадр WPF належать потоку, що їх створив, а попередження про закриття
+        // програм показується вікном з іншого потоку — тому окремий значок на кожен потік
+        // (з одним спільним застосунок падав: «владельцем этого объекта является другой поток»).
+        [ThreadStatic] private static System.Windows.Media.ImageSource? _appIcon;
         private static System.Windows.Media.ImageSource? AppIcon
         {
             get
@@ -484,6 +487,20 @@ namespace FocusTracker.App
                 }
                 catch { }
                 return _appIcon;
+            }
+        }
+
+        private static void SetWindowIcon(Window window)
+        {
+            try
+            {
+                if (window.Icon == null && AppIcon is { } icon && icon.CheckAccess())
+                    window.Icon = icon;
+            }
+            catch (Exception ex)
+            {
+                // Значок не вартий падіння застосунку
+                AppLog.Error("Не вдалося встановити значок вікна", ex);
             }
         }
 
