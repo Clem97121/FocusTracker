@@ -37,6 +37,7 @@ import { localAt, localParts, typicalBedtime, typicalWake, type UserDay, userDay
 import { indexMemory } from "./semantic.ts";
 import { cleanupPlaces, describePlaces, executePlaceTool, placeTools } from "./places.ts";
 import { describeScreens, describeScreensRecent, ensureScreensSchema } from "./screens.ts";
+import { describeVoiceRecent, ensureVoiceSchema } from "./voice.ts";
 import { describeLongTerm, ensureHistorySchema, executeHistoryTool, historyTools, refreshDays, summarizeNext, summaryDue } from "./history.ts";
 import { CONSOLIDATE_TASK, RECONCILE_TASK, describeMemory, ensureMemorySchema, executeMemoryTool, journalTool, memoryTools } from "./memory.ts";
 
@@ -198,6 +199,8 @@ async function tick(): Promise<string> {
     // Знімки екрана з ПК: модель описує їх текстом, картинки стираються (screens.ts)
     await ensureScreensSchema(sql);
     await describeScreens(sql, settings.model || "claude-opus-5-5", create).catch((e) => console.error("знімки екрана", e));
+    // Почуте мікрофоном ПК (режим «усе»): лише текст, 7 днів (voice.ts)
+    await ensureVoiceSchema(sql).catch((e) => console.error("голос", e));
     const [state] = await sql`
       select plan_date::text as plan_date, review_date::text as review_date, last_check_at,
              consolidated_date is null or consolidated_date <= ${today}::date - 7 as consolidate_due,
@@ -430,6 +433,10 @@ function systemPrompt(name: string): string {
 - Якщо є розділ «Покупки» — це його чеки: що купує з їжі (солодке, енергетики, фастфуд) і скільки витрачає.
   Використовуй це як контекст до їжі й самопочуття; купівля — не те саме, що з'їв. Про гроші не моралізуй,
   якщо цього немає в його цілях чи він сам не питає. Старіші покупки — search_purchases.
+- Повідомлення, що починається з 🎤, він сказав голосом у мікрофон ПК (розпізнано автоматично — можливі
+  помилки в словах, вгадуй сенс). Відповідай коротко, 1–3 реченнями й без списків і markdown: відповідь можуть
+  читати вголос. Розділ «Що він казав уголос» — його репліки без звертання до тебе: це лише контекст, не відповідай
+  на кожну й не цитуй їх; втручайся, лише коли там щось справді важливе для його цілей чи самопочуття.
 - Якщо користувач нарешті відповів після ігнору — без докорів, просто продовжуй.
 - Пиши тією мовою, якою користувач написав свої цілі.`;
 }
@@ -917,6 +924,10 @@ async function describeNow(s: Settings, active: Presence | null, day: UserDay): 
   const screens = await describeScreensRecent(sql, tz,
     new Map((presence as unknown as Presence[]).map((p) => [p.device_id, p.name])));
   if (screens) out.push(screens);
+
+  const heard = await describeVoiceRecent(sql, tz,
+    new Map((presence as unknown as Presence[]).map((p) => [p.device_id, p.name]))).catch(() => "");
+  if (heard) out.push(heard);
 
   out.push("## Сьогодні на всіх пристроях");
   out.push(await describeToday(day, local.iso.slice(0, 16)));

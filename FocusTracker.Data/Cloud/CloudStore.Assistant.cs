@@ -108,6 +108,25 @@ namespace FocusTracker.Data.Cloud
             await command.ExecuteNonQueryAsync(token);
         }
 
+        // Почуте мікрофоном ПК (режим «усе»): лише розпізнаний текст. Таблицю створює функція Коуча (voice.ts),
+        // вона ж показує його в контексті й видаляє через 7 днів
+        public async Task InsertHeardAsync(Guid deviceId, string text, CancellationToken token = default)
+        {
+            await using var connection = await OpenAsync(token);
+            await using var command = new NpgsqlCommand("""
+                create table if not exists public.ft_voice_heard (
+                  id bigserial primary key,
+                  device_id uuid not null,
+                  heard_at timestamptz not null default now(),
+                  text text not null
+                );
+                insert into public.ft_voice_heard (device_id, text) values (@device, @text);
+                """, connection);
+            command.Parameters.AddWithValue("device", deviceId);
+            command.Parameters.AddWithValue("text", text);
+            await command.ExecuteNonQueryAsync(token);
+        }
+
         // Повідомлення користувача; тригер у базі одразу кличе функцію асистента
         public async Task<long> InsertUserMessageAsync(Guid deviceId, string text, CancellationToken token = default)
         {

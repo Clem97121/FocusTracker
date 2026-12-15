@@ -1,4 +1,4 @@
-namespace FocusTracker.Domain.Models;
+﻿namespace FocusTracker.Domain.Models;
 
 using FocusTracker.Domain;
 
@@ -58,6 +58,20 @@ public class AppSettings
     // Слова через кому чи з нового рядка: програма чи заголовок вікна з ними не знімаються
     public string ScreenshotExcluded { get; set; } = ScreenshotPolicy.DefaultExcluded;
 
+    // === Голос Коучу через мікрофон ПК (лише цей пристрій). Розпізнавання локальне (Whisper), звук не зберігається
+    // off — лише кнопка 🎤 у чаті; wake — фрази зі звертанням «Коуч, …» ідуть у чат;
+    // all — ще й усе інше почуте йде Коучу як контекст (текст 7 днів у хмарі)
+    public string VoiceMode { get; set; } = VoicePhrase.ModeOff;
+
+    // Модель Whisper: base (швидша, ~60 МБ) або small (точніша, ~190 МБ); завантажується при першому використанні
+    public string VoiceModel { get; set; } = "small";
+
+    // Мова розпізнавання: ru, uk або auto (автовизначення гірше на коротких фразах)
+    public string VoiceLanguage { get; set; } = "ru";
+
+    // Читати вголос відповіді Коуча на голосові звертання
+    public bool VoiceSpeakReplies { get; set; }
+
     // === Віджет на робочому столі (лише цей пристрій)
     public bool WidgetEnabled { get; set; }
 
@@ -80,6 +94,9 @@ public class AppSettings
         copy.JarvisCheckMinutes = Math.Clamp(JarvisCheckMinutes, 5, 120);
         copy.ScreenshotMinutes = Math.Clamp(ScreenshotMinutes, 3, 120);
         copy.ScreenshotExcluded ??= string.Empty;
+        copy.VoiceMode = VoicePhrase.NormalizeMode(VoiceMode);
+        copy.VoiceModel = VoiceModel == "base" ? "base" : "small";
+        copy.VoiceLanguage = VoiceLanguage is "uk" or "auto" ? VoiceLanguage : "ru";
         if (string.IsNullOrWhiteSpace(copy.JarvisModel))
             copy.JarvisModel = DefaultJarvisModel;
         if (copy.DeviceId == Guid.Empty)

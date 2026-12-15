@@ -274,6 +274,72 @@
 
             <Border Style="{StaticResource CardStyle}" Margin="0 0 0 16">
                 <StackPanel>
+                <TextBlock Text="Голос Коучу (мікрофон цього ПК)"
+                           FontSize="16"
+                           FontWeight="SemiBold"
+                           Foreground="White"
+                           Margin="0 0 0 8"/>
+
+                <TextBlock Foreground="{StaticResource MutedTextBrush}" FontSize="13" TextWrapping="Wrap" Margin="0 0 0 15"
+                           Text="Мова розпізнається прямо на цьому ПК (Whisper): звук нікуди не відправляється й не зберігається, лише текст. Модель завантажується один раз при першому використанні. Кнопка 🎤 у чаті працює завжди. У режимі «без рук» мікрофон слухає постійно: фраза, що починається зі слова «Коуч» («Коуч, що мені зараз робити?»), іде в чат. У режимі «усе» решта почутого теж іде Коучу як текст (зберігається 7 днів); туди потрапить і звук з відео чи дзвінків. Швидко вимкнути — пункт «Коуч слухає мікрофон» у треї."/>
+
+                <TextBlock Text="Режим «без рук»" Foreground="White" Margin="0 0 0 5"/>
+                <ComboBox x:Name="VoiceModeBox"
+                          Width="300"
+                          HorizontalAlignment="Left"
+                          SelectedValuePath="Tag"
+                          Style="{StaticResource CustomComboBox}"
+                          Margin="0 0 0 10">
+                    <ComboBoxItem Content="Вимкнено — лише кнопка 🎤" Tag="off"/>
+                    <ComboBoxItem Content="Фрази зі словом «Коуч»" Tag="wake"/>
+                    <ComboBoxItem Content="Усе почуте" Tag="all"/>
+                </ComboBox>
+
+                <TextBlock Text="Модель розпізнавання" Foreground="White" Margin="0 0 0 5"/>
+                <ComboBox x:Name="VoiceModelBox"
+                          Width="300"
+                          HorizontalAlignment="Left"
+                          SelectedValuePath="Tag"
+                          Style="{StaticResource CustomComboBox}"
+                          Margin="0 0 0 10">
+                    <ComboBoxItem Content="Small — точніша (~190 МБ)" Tag="small"/>
+                    <ComboBoxItem Content="Base — швидша (~60 МБ)" Tag="base"/>
+                </ComboBox>
+
+                <TextBlock Text="Мова" Foreground="White" Margin="0 0 0 5"/>
+                <ComboBox x:Name="VoiceLanguageBox"
+                          Width="300"
+                          HorizontalAlignment="Left"
+                          SelectedValuePath="Tag"
+                          Style="{StaticResource CustomComboBox}"
+                          Margin="0 0 0 10">
+                    <ComboBoxItem Content="Російська" Tag="ru"/>
+                    <ComboBoxItem Content="Українська" Tag="uk"/>
+                    <ComboBoxItem Content="Визначати автоматично" Tag="auto"/>
+                </ComboBox>
+
+                <CheckBox x:Name="VoiceSpeakBox"
+                          Content="Читати вголос відповіді на голосові звертання"
+                          Style="{StaticResource LeftAlignedCheckBox}"
+                          Margin="0 0 0 10"/>
+
+                <StackPanel Orientation="Horizontal">
+                    <Button Content="Зберегти"
+                            Width="150" Height="30"
+                            Click="SaveVoice_Click"
+                            Style="{StaticResource AccentButtonStyle}"/>
+                    <TextBlock x:Name="VoiceStatusText"
+                               Foreground="{StaticResource MutedTextBrush}"
+                               VerticalAlignment="Center"
+                               TextWrapping="Wrap"
+                               MaxWidth="500"
+                               Margin="15 0 0 0"/>
+                </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource CardStyle}" Margin="0 0 0 16">
+                <StackPanel>
                 <TextBlock Text="Віджет на робочому столі"
                            FontSize="16"
                            FontWeight="SemiBold"

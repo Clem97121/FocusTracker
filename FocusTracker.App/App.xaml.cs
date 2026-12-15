@@ -318,6 +318,10 @@ namespace FocusTracker.App
             Services.GetRequiredService<FocusWatchdog>();
             cloud.CaptureScreen = CaptureScreenAsync;
             cloud.Start(() => (_userActivity!.LastInputTime, _windowTracker.CurrentApp), _flushCts!.Token);
+            // Голос Коучу через мікрофон ПК (режим «без рук» вмикається в налаштуваннях; Коуча можуть увімкнути пізніше)
+            var voice = Services.GetRequiredService<Voice.VoiceService>();
+            voice.Apply();
+            cloud.SettingsPulled += voice.Apply;
 
             // Сторож перезапустив застосунок, який закрили посеред фокус-режиму: повідомляємо Коуча
             if (_restartedInFocus)
@@ -440,6 +444,7 @@ namespace FocusTracker.App
             services.AddSingleton<FocusWatchdog>();
             services.AddSingleton<BrowserBridge>();
             services.AddSingleton<CloudAssistant>();
+            services.AddSingleton<Voice.VoiceService>();
             services.AddSingleton<CloudSyncRunner>();
             services.AddSingleton<IRestrictionEvaluator, RestrictionEvaluator>();
             services.AddSingleton<IProgramService, ProgramService>();
@@ -505,6 +510,12 @@ namespace FocusTracker.App
             _notifyIcon.ContextMenuStrip.Opening += (s, e) =>
                 widgetItem.Checked = Services.GetRequiredService<SettingsStore>().Current.WidgetEnabled;
 
+            var voiceItem = new System.Windows.Forms.ToolStripMenuItem("Коуч слухає мікрофон");
+            voiceItem.Click += (s, e) => Services.GetRequiredService<Voice.VoiceService>().ToggleHandsFree();
+            _notifyIcon.ContextMenuStrip.Items.Add(voiceItem);
+            _notifyIcon.ContextMenuStrip.Opening += (s, e) =>
+                voiceItem.Checked = Services.GetRequiredService<Voice.VoiceService>().Mode != VoicePhrase.ModeOff;
+
             _notifyIcon.ContextMenuStrip.Items.Add("Вийти", null, (s, e) =>
             {
                 var focus = Services.GetRequiredService<FocusMode>();
@@ -548,6 +559,7 @@ namespace FocusTracker.App
                 Services?.GetService<FocusWatchdog>()?.Stop();
                 _windowTracker?.Stop();
                 Services?.GetService<BrowserBridge>()?.Dispose();
+                Services?.GetService<Voice.VoiceService>()?.Dispose();
                 _flushCts?.Cancel();
                 _userActivity?.Stop();
                 _notificationTimer?.Dispose();

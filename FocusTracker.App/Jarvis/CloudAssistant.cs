@@ -326,6 +326,13 @@ namespace FocusTracker.App.Jarvis
             return until;
         }
 
+        // Почута мікрофоном фраза без звертання (режим «усе»): Коуч бачить її в контексті, але не відповідає на неї
+        public async Task SendHeardAsync(string text)
+        {
+            if (!IsActive) return;
+            await RequireStore().InsertHeardAsync(_settings.Current.DeviceId, text);
+        }
+
         // Сигнал Коучу від застосунку (обхід фокус-режиму)
         public async Task ReportEventAsync(string text)
         {
