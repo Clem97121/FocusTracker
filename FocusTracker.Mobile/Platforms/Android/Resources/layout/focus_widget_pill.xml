@@ -14,7 +14,7 @@
     <FrameLayout
         android:layout_width="44dp"
         android:layout_height="44dp"
-        android:background="@drawable/focus_widget_icon">
+        android:background="@drawable/focus_widget_pill_icon">
         <ImageView
             android:id="@+id/widget_ring"
             android:layout_width="26dp"
@@ -32,7 +32,7 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:text="—"
-        android:textColor="#0B1D3A"
+        android:textColor="#FFFFFF"
         android:textSize="20sp"
         android:fontFamily="sans-serif-medium"
         android:textStyle="bold"
@@ -42,7 +42,7 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:text="активно сьогодні"
-        android:textColor="#2E4775"
+        android:textColor="#A8A6B0"
         android:textSize="11sp"
         android:fontFamily="sans-serif-medium"
         android:textStyle="bold"
@@ -58,7 +58,7 @@
         android:id="@+id/widget_percent"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:textColor="#1B6B3A"
+        android:textColor="#7FD49A"
         android:textSize="20sp"
         android:fontFamily="sans-serif-medium"
         android:textStyle="bold" />
@@ -66,7 +66,7 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:text="продуктивно"
-        android:textColor="#2E4775"
+        android:textColor="#A8A6B0"
         android:textSize="11sp"
         android:fontFamily="sans-serif-medium"
         android:textStyle="bold" />

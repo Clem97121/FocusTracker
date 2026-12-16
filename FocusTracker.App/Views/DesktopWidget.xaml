@@ -261,21 +261,21 @@
         </Border>
 
         <!-- Таблетка -->
-        <Border x:Name="StripView" Background="{StaticResource WPale}" CornerRadius="30" Padding="8 8 20 8" Visibility="Collapsed">
+        <Border x:Name="StripView" Background="#F2151417" CornerRadius="30" Padding="8 8 20 8" Visibility="Collapsed">
             <StackPanel Orientation="Horizontal">
                 <Grid Width="44" Height="44" VerticalAlignment="Center">
-                    <Ellipse Fill="{StaticResource WDeep}"/>
-                    <Ellipse Width="22" Height="22" Stroke="#3F6CB0" StrokeThickness="3"/>
-                    <Path x:Name="StripArc" Stroke="{StaticResource WPale}" StrokeThickness="3" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
-                    <Ellipse Width="5" Height="5" Fill="{StaticResource WPale}"/>
+                    <Ellipse Fill="#26272E"/>
+                    <Ellipse Width="22" Height="22" Stroke="#3A3942" StrokeThickness="3"/>
+                    <Path x:Name="StripArc" Stroke="#6EA8FE" StrokeThickness="3" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                    <Ellipse Width="5" Height="5" Fill="#6EA8FE"/>
                 </Grid>
                 <StackPanel Margin="12 0 18 0" VerticalAlignment="Center">
-                    <TextBlock x:Name="StripTotal" FontSize="20" FontWeight="Bold" Foreground="{StaticResource WInk}"/>
-                    <TextBlock x:Name="StripCaption" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource WInkSoft}"/>
+                    <TextBlock x:Name="StripTotal" FontSize="20" FontWeight="Bold" Foreground="White"/>
+                    <TextBlock x:Name="StripCaption" FontSize="11" FontWeight="SemiBold" Foreground="#A8A6B0"/>
                 </StackPanel>
                 <StackPanel VerticalAlignment="Center">
-                    <TextBlock x:Name="StripPercent" FontSize="20" FontWeight="Bold" Foreground="#1B6B3A" HorizontalAlignment="Right"/>
-                    <TextBlock Text="продуктивно" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource WInkSoft}"/>
+                    <TextBlock x:Name="StripPercent" FontSize="20" FontWeight="Bold" Foreground="{StaticResource WGreen}" HorizontalAlignment="Right"/>
+                    <TextBlock Text="продуктивно" FontSize="11" FontWeight="SemiBold" Foreground="#A8A6B0"/>
                 </StackPanel>
             </StackPanel>
         </Border>

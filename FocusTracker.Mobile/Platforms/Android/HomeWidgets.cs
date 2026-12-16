@@ -230,7 +230,7 @@ public class PillWidget : HomeWidget
 
     protected override void Fill(Context context, RemoteViews views, WidgetData.Summary? s)
     {
-        views.SetImageViewBitmap(Resource.Id.widget_ring, Rings(AColor.ParseColor("#3F6CB0"), (ProductiveFraction(s), Light)));
+        views.SetImageViewBitmap(Resource.Id.widget_ring, Rings(AColor.ParseColor("#3A3942"), (ProductiveFraction(s), AColor.ParseColor("#6EA8FE"))));
         views.SetTextViewText(Resource.Id.widget_total, s == null ? "—" : Short(s.TotalSeconds / 60));
         views.SetTextViewText(Resource.Id.widget_caption, FocusLine()?.ToLowerInvariant() ?? "активно сьогодні");
         views.SetTextViewText(Resource.Id.widget_percent, Percent(s));
