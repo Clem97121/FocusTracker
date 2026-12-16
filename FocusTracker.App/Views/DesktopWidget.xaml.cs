@@ -33,6 +33,9 @@ namespace FocusTracker.App.Views
         private readonly WidgetDataSource _data = new();
         private readonly DispatcherTimer _dataTimer;
         private readonly DispatcherTimer _clockTimer;
+        private readonly DispatcherTimer _placeRetries;
+        private int _placeRetryCount;
+        private bool _dragging;
         private string _style = "compact";
         private bool _refreshing;
 
@@ -55,17 +58,40 @@ namespace FocusTracker.App.Views
             ApplyStyle(_settings.Current.WidgetStyle);
             _focus.Changed += OnFocusChanged;
 
+            // Ставимо на збережене місце ще до показу, щоб вікно не стрибало
+            WindowStartupLocation = WindowStartupLocation.Manual;
+            if (_settings.Current is { WidgetLeft: { } x, WidgetTop: { } y })
+            {
+                Left = x;
+                Top = y;
+            }
+
             Loaded += async (_, _) =>
             {
                 PlaceOnScreen();
                 _dataTimer.Start();
                 await RefreshAsync();
             };
+            ContentRendered += (_, _) => PlaceOnScreen();
+
+            // Після входу у Windows екрани й масштаб можуть з'явитися пізніше за автозапуск, а при зміні
+            // роздільності Windows сама переставляє вікна. Повертаємо віджет на збережене місце.
+            Microsoft.Win32.SystemEvents.DisplaySettingsChanged += OnDisplayChanged;
+            _placeRetries = new DispatcherTimer { Interval = TimeSpan.FromSeconds(10) };
+            _placeRetries.Tick += (_, _) =>
+            {
+                PlaceOnScreen();
+                if (++_placeRetryCount >= 6) _placeRetries.Stop();
+            };
+            _placeRetries.Start();
+
             Closed += (_, _) =>
             {
                 _dataTimer.Stop();
                 _clockTimer.Stop();
+                _placeRetries.Stop();
                 _focus.Changed -= OnFocusChanged;
+                Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnDisplayChanged;
             };
         }
 
@@ -273,20 +299,22 @@ namespace FocusTracker.App.Views
             return $"{m / 60}:{m % 60:00}";
         }
 
-        // Збережене місце, якщо воно ще на якомусь екрані; інакше правий нижній кут
+        private void OnDisplayChanged(object? sender, EventArgs e) =>
+            Dispatcher.BeginInvoke(new Action(PlaceOnScreen), DispatcherPriority.Background);
+
+        // Збережене місце, якщо воно на якомусь екрані; інакше правий нижній кут. Збережене місце
+        // не стираємо: якщо екран ще не готовий (одразу після входу), наступна спроба поверне віджет туди.
         private void PlaceOnScreen()
         {
+            if (_dragging) return;
             var s = _settings.Current;
-            var vsLeft = SystemParameters.VirtualScreenLeft;
-            var vsTop = SystemParameters.VirtualScreenTop;
-            var vsRight = vsLeft + SystemParameters.VirtualScreenWidth;
-            var vsBottom = vsTop + SystemParameters.VirtualScreenHeight;
-
-            if (s.WidgetLeft is { } x && s.WidgetTop is { } y
-                && x >= vsLeft && x + 40 <= vsRight && y >= vsTop && y + 40 <= vsBottom)
+            if (s.WidgetLeft is { } x && s.WidgetTop is { } y && IsOnScreen(x, y))
             {
-                Left = x;
-                Top = y;
+                if (Math.Abs(Left - x) > 0.5 || Math.Abs(Top - y) > 0.5)
+                {
+                    Left = x;
+                    Top = y;
+                }
                 return;
             }
 
@@ -295,11 +323,24 @@ namespace FocusTracker.App.Views
             Top = area.Bottom - Math.Max(ActualHeight, 150) - 24;
         }
 
+        // Хоча б кут 40×40 видно на одному з моніторів (координати WPF → пікселі екрана)
+        private bool IsOnScreen(double x, double y)
+        {
+            var source = PresentationSource.FromVisual(this);
+            var scaleX = source?.CompositionTarget?.TransformToDevice.M11 ?? 1;
+            var scaleY = source?.CompositionTarget?.TransformToDevice.M22 ?? 1;
+            var corner = new System.Drawing.Rectangle((int)(x * scaleX), (int)(y * scaleY), (int)(40 * scaleX), (int)(40 * scaleY));
+            return System.Windows.Forms.Screen.AllScreens.Any(screen => screen.Bounds.Contains(corner));
+        }
+
         private void Window_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
         {
             if (e.ClickCount > 1 || e.ButtonState != MouseButtonState.Pressed) return;
             if (IsInsideButton(e.OriginalSource as DependencyObject)) return;
-            DragMove();
+            _dragging = true;
+            try { DragMove(); }
+            finally { _dragging = false; }
+            _placeRetries.Stop();
             // DragMove повертається, коли кнопку відпустили — запам'ятовуємо нове місце
             var (left, top) = (Left, Top);
             if (_settings.Current.WidgetLeft == left && _settings.Current.WidgetTop == top) return;
