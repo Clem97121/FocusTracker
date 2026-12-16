@@ -182,9 +182,12 @@ namespace FocusTracker.App.Views
                 .ToList();
             DayLimitsPanel.Visibility = _data.Limits.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
 
-            StripTotal.Text = Short(total);
-            StripPercent.Text = percent;
-            StripArc.Data = Arc(22, 9.5, total > 0 ? _data.ProductiveMinutes / total : 0);
+            StripTotal.Text = $"{(int)total / 60}:{(int)total % 60:00}";
+            StripTasks.Text = $"{_data.TasksDone}/{_data.TasksTotal}";
+            StripTasksBox.Visibility = _data.TasksTotal > 0 ? Visibility.Visible : Visibility.Collapsed;
+            var stripLimit = _data.Limits.Where(l => l.LeftMinutes <= 30).OrderBy(l => l.LeftMinutes).FirstOrDefault();
+            StripLimit.Text = stripLimit == null ? "" : $"{Math.Max(0, (int)stripLimit.LeftMinutes)}′";
+            StripLimitBox.Visibility = stripLimit == null ? Visibility.Collapsed : Visibility.Visible;
 
             UpdateFocus();
         }
@@ -201,7 +204,8 @@ namespace FocusTracker.App.Views
             CompactFocus.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
             DayFocus.Text = CompactFocus.Text;
             DayFocus.Visibility = CompactFocus.Visibility;
-            StripCaption.Text = active ? $"фокус ще {Format(leftMinutes)}" : "активно сьогодні";
+            StripFocus.Text = left.TotalHours >= 1 ? left.ToString(@"h\:mm\:ss") : left.ToString(@"mm\:ss");
+            StripFocusBox.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
 
             double fraction;
             if (active)
@@ -227,18 +231,6 @@ namespace FocusTracker.App.Views
             }
             FocusDoneCol.Width = new GridLength(fraction, GridUnitType.Star);
             FocusLeftCol.Width = new GridLength(1 - fraction, GridUnitType.Star);
-        }
-
-        // Дуга кола радіуса r з центром (c, c) від 12 години за годинниковою стрілкою
-        private static Geometry? Arc(double c, double r, double fraction)
-        {
-            if (fraction <= 0) return null;
-            if (fraction >= 0.9999) return new EllipseGeometry(new Point(c, c), r, r);
-            var angle = fraction * 2 * Math.PI;
-            var end = new Point(c + r * Math.Sin(angle), c - r * Math.Cos(angle));
-            var figure = new PathFigure { StartPoint = new Point(c, c - r) };
-            figure.Segments.Add(new ArcSegment(end, new Size(r, r), 0, fraction > 0.5, SweepDirection.Clockwise, true));
-            return new PathGeometry(new[] { figure });
         }
 
         private void FillBar(Grid bar)
