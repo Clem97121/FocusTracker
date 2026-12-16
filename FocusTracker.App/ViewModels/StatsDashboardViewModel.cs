@@ -598,8 +598,10 @@ namespace FocusTracker.App.ViewModels
             var sleep = days.Where(d => d.SleepMinutes is > 0).Select(d => (double)d.SleepMinutes!.Value).ToList();
             var steps = days.Where(d => d.Steps is > 0).Select(d => (double)d.Steps!.Value).ToList();
 
+            var night = days.FirstOrDefault(d => d.SleepMinutes is > 0);
             ReplaceTile("Сон", sleep.Count == 0 ? null
-                : _period == StatsPeriod.Day ? new StatTile("Сон", Duration(sleep[0]), "за минулу ніч", Muted)
+                : _period == StatsPeriod.Day ? new StatTile("Сон", Duration(sleep[0]),
+                    night?.SleepRange is { } range ? $"{range} · минула ніч" : "за минулу ніч", Muted)
                 : new StatTile("Сон", Duration(sleep.Average()), $"у середньому · {sleep.Count} {NightsWord(sleep.Count)}", Muted));
             ReplaceTile("Кроки", steps.Count == 0 ? null
                 : _period == StatsPeriod.Day ? new StatTile("Кроки", steps[0].ToString("N0", Uk), "з телефона", Muted)

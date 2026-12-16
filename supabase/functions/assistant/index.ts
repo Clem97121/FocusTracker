@@ -32,7 +32,7 @@ import {
 } from "./growth.ts";
 import { classifyDue, classifyNewPrograms, ensureProgramsSchema, executeProgramTool, programTools } from "./programs.ts";
 import { describeReceipts, executeReceiptTool, receiptTools } from "./receipts.ts";
-import { bodyTools, describeBody, ensureBodySchema, executeBodyTool } from "./body.ts";
+import { bodyTools, describeBody, ensureBodySchema, executeBodyTool, refreshSleepNights } from "./body.ts";
 import { localAt, localParts, typicalBedtime, typicalWake, type UserDay, userDay } from "./day.ts";
 import { indexMemory } from "./semantic.ts";
 import { cleanupPlaces, describePlaces, executePlaceTool, placeTools } from "./places.ts";
@@ -194,6 +194,8 @@ async function tick(): Promise<string> {
     const today = day.day;
     // Цифри завершених днів для довгострокової пам'яті: лише SQL, раз на годину (history.ts)
     await refreshDays(sql, settings.timeZone, today);
+    // Сон останніх ночей для статистики — щотику, щоб з'являвся одразу після пробудження (body.ts)
+    await refreshSleepNights(sql, settings.timeZone).catch((e) => console.error("сон", e));
     // Вектори для пошуку за змістом (semantic.ts); збій ембедінгів не повинен зупиняти Коуча
     await indexMemory(sql).catch((e) => console.error("ембедінги", e));
     // Знімки екрана з ПК: модель описує їх текстом, картинки стираються (screens.ts)

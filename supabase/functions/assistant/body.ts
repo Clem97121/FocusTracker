@@ -59,6 +59,15 @@ export async function ensureBodySchema(sql: Sql) {
       updated_at timestamptz not null default now(),
       primary key (device_id, start_at)
     );
+    create table if not exists public.ft_sleep_nights (
+      date date primary key,
+      minutes integer not null,
+      bed text not null default '',
+      wake text not null default '',
+      source text not null default '',
+      updated_at timestamptz not null default now()
+    );
+    alter table public.ft_sleep_nights enable row level security;
     alter table public.ft_health_steps enable row level security;
     alter table public.ft_health_sleep enable row level security;
     alter table public.ft_sleep enable row level security;
@@ -68,6 +77,8 @@ export async function ensureBodySchema(sql: Sql) {
       if to_regprocedure('public.ft_is_owner()') is not null then
         drop policy if exists ft_owner_read on public.ft_sleep;
         create policy ft_owner_read on public.ft_sleep for select to authenticated using (public.ft_is_owner());
+        drop policy if exists ft_owner_read on public.ft_sleep_nights;
+        create policy ft_owner_read on public.ft_sleep_nights for select to authenticated using (public.ft_is_owner());
         drop policy if exists ft_owner_read on public.ft_meals;
         create policy ft_owner_read on public.ft_meals for select to authenticated using (public.ft_is_owner());
         revoke all on public.ft_health_steps, public.ft_health_sleep from anon;
@@ -143,6 +154,60 @@ async function describeSleep(sql: Sql, tz: string, today: string): Promise<strin
       : `- ${label}: невідомо`);
   }
   return lines.join("\n") + "\n(Оцінка — перерви, коли не торкався ні ПК, ні телефона; короткі нічні пробудження (глянув телефон і заснув знову) склеєні в один сон, їхні хвилини не враховані. Могла бути й прогулянка без телефона.)\n";
+}
+
+// Сон останніх ночей для сторінки статистики (ft_sleep_nights): щотику, тож минула ніч з'являється
+// одразу після пробудження, а не лише ввечері, коли рахується підсумок дня (ft_coach_days).
+// Пріоритет той самий, що в контексті Коуча: зі слів користувача > Health Connect > оцінка за неактивністю.
+const NIGHTS_TO_REFRESH = 3;
+
+export async function refreshSleepNights(sql: Sql, tz: string) {
+  await ensureBodySchema(sql);
+  const now = localNow(tz);
+  const last = now.date;
+  const first = addDays(last, -(NIGHTS_TO_REFRESH - 1));
+
+  const bitmaps = await sql`
+    select date::text as date, minutes from public.ft_activity
+    where date between ${addDays(first, -1)}::date and ${last}::date`;
+  const merged = new Map<string, Uint8Array>();
+  for (const b of bitmaps) {
+    const target = merged.get(b.date) ?? new Uint8Array(180);
+    const bytes = b.minutes as Uint8Array;
+    for (let i = 0; i < 180 && i < bytes.length; i++) target[i] |= bytes[i];
+    merged.set(b.date, target);
+  }
+  const logged = await sql`
+    select date::text as date,
+           to_char(bed_at at time zone ${tz}, 'HH24:MI') as bed, to_char(wake_at at time zone ${tz}, 'HH24:MI') as wake,
+           (extract(epoch from wake_at - bed_at) / 60)::int as minutes
+    from public.ft_sleep where date between ${first}::date and ${last}::date`;
+  const byDate = new Map(logged.map((r) => [r.date as string, r]));
+  const phone = await loadPhoneSleep(sql, tz, first, last);
+
+  for (let date = first; date <= last; date = addDays(date, 1)) {
+    let night: { minutes: number; bed: string; wake: string; source: string } | null = null;
+    const user = byDate.get(date);
+    const fromPhone = phone.get(date);
+    if (user && Number(user.minutes) > 0) {
+      night = { minutes: Number(user.minutes), bed: user.bed as string, wake: user.wake as string, source: "user" };
+    } else if (fromPhone) {
+      night = { minutes: fromPhone.asleep ?? fromPhone.minutes, bed: fromPhone.bed.slice(11), wake: fromPhone.wake.slice(11), source: "phone" };
+    } else {
+      const sleep = estimateSleep(merged, date, now);
+      if (sleep) night = { minutes: sleep.minutes, bed: clock(sleep.start), wake: clock(sleep.end), source: "estimate" };
+    }
+    if (!night) {
+      // Оцінка могла зникнути (напр. ще спить) — старий рядок не лишаємо
+      await sql`delete from public.ft_sleep_nights where date = ${date}::date`;
+      continue;
+    }
+    await sql`
+      insert into public.ft_sleep_nights (date, minutes, bed, wake, source, updated_at)
+      values (${date}::date, ${night.minutes}, ${night.bed}, ${night.wake}, ${night.source}, now())
+      on conflict (date) do update set minutes = excluded.minutes, bed = excluded.bed, wake = excluded.wake,
+        source = excluded.source, updated_at = now()`;
+  }
 }
 
 export interface PhoneSleep {
