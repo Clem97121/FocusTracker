@@ -41,3 +41,13 @@
   (ембедінги Gemini `gemini-embedding-001`, той самий `GEMINI_API_KEY`) у `ft_coach_embeddings` (pgvector),
   і `search_journal` знаходить записи, схожі за змістом, а не лише за словами. Без ключа — лише пошук за словами.
 - Стан і остання помилка функції — у `ft_assistant_state` (видно на сторінці асистента).
+
+## Доступ «лише на читання» для Claude (`functions/claude-read`)
+
+Щоб хмарні сесії Claude могли читати базу (наприклад, переписку з Коучем) і нічого не могли змінити:
+1. Згенеруйте довгий випадковий ключ (PowerShell: `[guid]::NewGuid().ToString('N') + [guid]::NewGuid().ToString('N')`).
+2. Supabase → Edge Functions → Secrets: `CLAUDE_READ_KEY` = цей ключ.
+3. У хмарному середовищі Claude: змінна оточення `FT_READ_KEY` = той самий ключ, домен `<ref>.supabase.co` у дозволених.
+
+Запит: `POST https://<ref>.supabase.co/functions/v1/claude-read`, заголовок `x-claude-key`, тіло `{"sql":"select ..."}`.
+Виконується в транзакції READ ONLY, лише один оператор, до 500 рядків. Щоб забрати доступ — видаліть секрет.

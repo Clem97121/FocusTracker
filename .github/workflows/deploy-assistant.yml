@@ -37,3 +37,7 @@ jobs:
       - name: Deploy function
         if: steps.secrets.outputs.ready == 'true'
         run: supabase functions deploy assistant --project-ref "$SUPABASE_PROJECT_REF" --no-verify-jwt --yes
+
+      - name: Deploy read-only access for Claude
+        if: steps.secrets.outputs.ready == 'true'
+        run: supabase functions deploy claude-read --project-ref "$SUPABASE_PROJECT_REF" --no-verify-jwt --yes
