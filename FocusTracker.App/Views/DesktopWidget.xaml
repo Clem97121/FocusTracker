@@ -64,6 +64,7 @@
                 <MenuItem Header="Таблетка" Tag="strip" IsCheckable="True" Click="Style_Click"/>
             </MenuItem>
             <MenuItem x:Name="TopmostItem" Header="Поверх інших вікон" IsCheckable="True" Click="Topmost_Click"/>
+            <MenuItem x:Name="HideOnHoverItem" Header="Зникати під курсором (Ctrl — ні)" IsCheckable="True" Click="HideOnHover_Click"/>
             <Separator/>
             <MenuItem Header="Сховати віджет" Click="Hide_Click"/>
         </ContextMenu>

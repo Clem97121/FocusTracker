@@ -81,6 +81,9 @@ public class AppSettings
     // Поверх інших вікон чи звичайне вікно, яке перекривають інші програми
     public bool WidgetTopmost { get; set; } = true;
 
+    // Під курсором віджет плавно зникає й пропускає кліки до вікон за ним (Ctrl — не зникати)
+    public bool WidgetHideOnHover { get; set; } = true;
+
     // Де користувач залишив віджет; null — правий нижній кут екрана
     public double? WidgetLeft { get; set; }
     public double? WidgetTop { get; set; }

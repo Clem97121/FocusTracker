@@ -371,6 +371,11 @@
                           Content="Поверх інших вікон"
                           Style="{StaticResource LeftAlignedCheckBox}"
                           Click="Widget_Click"/>
+
+                <CheckBox x:Name="WidgetHideOnHoverBox"
+                          Content="Зникати під курсором (утримуйте Ctrl, щоб перетягнути)"
+                          Style="{StaticResource LeftAlignedCheckBox}"
+                          Click="Widget_Click"/>
                 </StackPanel>
             </Border>
 

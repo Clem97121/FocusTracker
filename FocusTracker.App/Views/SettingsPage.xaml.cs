@@ -323,6 +323,7 @@ namespace FocusTracker.App.Views
             var s = _settings.Current;
             WidgetEnabledBox.IsChecked = s.WidgetEnabled;
             WidgetTopmostBox.IsChecked = s.WidgetTopmost;
+            WidgetHideOnHoverBox.IsChecked = s.WidgetHideOnHover;
             _loadingWidget = true;
             WidgetStyleBox.SelectedItem = WidgetStyleBox.Items.OfType<ComboBoxItem>()
                 .FirstOrDefault(i => (string)i.Tag == s.WidgetStyle) ?? WidgetStyleBox.Items[0];
@@ -353,6 +354,7 @@ namespace FocusTracker.App.Views
                 {
                     s.WidgetEnabled = WidgetEnabledBox.IsChecked == true;
                     s.WidgetTopmost = WidgetTopmostBox.IsChecked == true;
+                    s.WidgetHideOnHover = WidgetHideOnHoverBox.IsChecked == true;
                 });
             }
             catch (Exception ex)
