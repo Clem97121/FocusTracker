@@ -1,92 +1,127 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Віджет на домашньому екрані: час за всіма пристроями, частка продуктивного, фокус і найближчий ліміт -->
+<!-- Компакт 4×2: активний час, частка продуктивного, сон і кроки -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/focus_widget_bg"
-    android:orientation="vertical"
-    android:padding="14dp">
-
+    android:orientation="horizontal"
+    android:padding="12dp">
     <LinearLayout
-        android:layout_width="match_parent"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="1"
+        android:background="@drawable/focus_widget_tile"
+        android:orientation="vertical"
+        android:padding="12dp">
+        <TextView
+        android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:orientation="horizontal">
+        android:text="Сьогодні"
+        android:textColor="#AFC6FF"
+        android:textSize="12sp"
+        android:fontFamily="sans-serif-medium"
+        android:textStyle="bold" />
+        <FrameLayout android:layout_width="1dp" android:layout_height="0dp" android:layout_weight="1" />
         <TextView
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:text="FocusTracker"
-            android:textColor="#6EA8FE"
-            android:textSize="12sp"
-            android:textStyle="bold" />
-        <TextView
-            android:id="@+id/widget_updated"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:textColor="#A3A0AA"
-            android:textSize="11sp" />
-    </LinearLayout>
-
-    <LinearLayout
-        android:layout_width="match_parent"
+        android:id="@+id/widget_total"
+        android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
-        android:gravity="bottom"
-        android:orientation="horizontal">
+        android:text="—"
+        android:textColor="#FFFFFF"
+        android:textSize="30sp"
+        android:fontFamily="sans-serif-medium"
+        android:textStyle="bold"
+        android:maxLines="1" />
         <TextView
-            android:id="@+id/widget_total"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:maxLines="1"
-            android:text="—"
-            android:textColor="#FFFFFF"
-            android:textSize="22sp"
-            android:textStyle="bold" />
-        <TextView
-            android:id="@+id/widget_percent"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:textColor="#4CD964"
-            android:textSize="22sp"
-            android:textStyle="bold" />
-    </LinearLayout>
-
-    <TextView
         android:id="@+id/widget_caption"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="сьогодні на всіх пристроях"
-        android:textColor="#A3A0AA"
-        android:textSize="11sp" />
-
-    <ImageView
-        android:id="@+id/widget_bar"
-        android:layout_width="match_parent"
-        android:layout_height="6dp"
-        android:layout_marginTop="8dp"
-        android:scaleType="fitXY" />
-
-    <TextView
+        android:textColor="#C9D3EA"
+        android:textSize="11sp"
+        android:maxLines="1"
+        android:ellipsize="end" />
+        <TextView
         android:id="@+id/widget_focus"
-        android:layout_width="match_parent"
+        android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
+        android:textColor="#AFC6FF"
+        android:textSize="11sp"
+        android:fontFamily="sans-serif-medium"
+        android:textStyle="bold"
         android:maxLines="1"
         android:ellipsize="end"
-        android:textColor="#6EA8FE"
-        android:textSize="13sp"
         android:visibility="gone" />
-
-    <TextView
+        <TextView
         android:id="@+id/widget_limit"
-        android:layout_width="match_parent"
+        android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
+        android:textColor="#FFB4AB"
+        android:textSize="11sp"
+        android:fontFamily="sans-serif-medium"
+        android:textStyle="bold"
         android:maxLines="1"
         android:ellipsize="end"
-        android:textColor="#FFFFFF"
-        android:textSize="13sp"
         android:visibility="gone" />
+    </LinearLayout>
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_marginStart="8dp"
+        android:layout_weight="1"
+        android:orientation="vertical">
+        <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:background="@drawable/focus_widget_tile"
+        android:orientation="vertical"
+        android:padding="10dp">
+        <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Сон"
+        android:textColor="#AFC6FF"
+        android:textSize="11sp"
+        android:fontFamily="sans-serif-medium"
+        android:textStyle="bold" />
+        <TextView
+        android:id="@+id/widget_sleep"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="—"
+        android:textColor="#FFFFFF"
+        android:textSize="18sp"
+        android:fontFamily="sans-serif-medium"
+        android:textStyle="bold"
+        android:maxLines="1" />
+    </LinearLayout>
+        <FrameLayout android:layout_width="1dp" android:layout_height="8dp" />
+        <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:background="@drawable/focus_widget_tile"
+        android:orientation="vertical"
+        android:padding="10dp">
+        <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Кроки"
+        android:textColor="#AFC6FF"
+        android:textSize="11sp"
+        android:fontFamily="sans-serif-medium"
+        android:textStyle="bold" />
+        <TextView
+        android:id="@+id/widget_steps"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="—"
+        android:textColor="#FFFFFF"
+        android:textSize="18sp"
+        android:fontFamily="sans-serif-medium"
+        android:textStyle="bold"
+        android:maxLines="1" />
+    </LinearLayout>
+    </LinearLayout>
 </LinearLayout>

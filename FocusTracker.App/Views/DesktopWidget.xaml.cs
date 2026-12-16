@@ -129,7 +129,7 @@ namespace FocusTracker.App.Views
             _refreshing = true;
             try
             {
-                await _data.RefreshAsync(needsCloud: _style is "coach" or "day");
+                await _data.RefreshAsync(needsCloud: _style is "compact" or "coach" or "day");
                 Render();
             }
             catch (Exception ex)
@@ -146,28 +146,31 @@ namespace FocusTracker.App.Views
         {
             var total = _data.TotalMinutes;
             var percent = total > 0 ? $"{Math.Round(_data.ProductiveMinutes * 100 / total)}%" : "—";
+            var caption = $"активно · {percent} продуктивно";
+            var sleep = _data.SleepMinutes is { } sl ? $"{sl / 60} год {sl % 60:00}" : "—";
+            var steps = _data.Steps is { } st ? st.ToString("N0", System.Globalization.CultureInfo.GetCultureInfo("uk-UA")) : "—";
             UpdatedText.Text = DateTime.Now.ToString("HH:mm");
 
-            CompactTotal.Text = Format(total);
-            CompactPercent.Text = percent;
-            FillBar(CompactBar);
-            var nearest = _data.Limits.FirstOrDefault();
+            CompactTotal.Text = Short(total);
+            CompactCaption.Text = caption;
+            CompactSleep.Text = sleep;
+            CompactSteps.Text = steps;
+            // Ліміт на головному вигляді — лише коли він близько
+            var nearest = _data.Limits.FirstOrDefault(l => l.LeftMinutes <= 30);
             CompactLimit.Text = nearest == null ? "" : LimitText(nearest);
-            CompactLimit.Foreground = Res(nearest != null && nearest.LeftMinutes <= 10 ? "DangerBrush" : "TextBrush");
             CompactLimit.Visibility = nearest == null ? Visibility.Collapsed : Visibility.Visible;
 
-            CoachHeader.Text = $"Сьогодні · {_data.TasksDone} з {_data.TasksTotal}";
-            CoachXp.Text = _data.XpToday > 0 ? $"+{_data.XpToday} XP" : "";
+            CoachXp.Text = _data.XpToday > 0 ? $"{_data.TasksDone} / {_data.TasksTotal} · +{_data.XpToday} XP" : $"{_data.TasksDone} / {_data.TasksTotal}";
             CoachTasks.ItemsSource = _data.Tasks;
             CoachNoTasks.Visibility = _data.Tasks.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
             CoachNoteText.Text = _data.CoachText != null ? $"{AssistantInfo.Name}: {_data.CoachText}" : "";
             CoachNote.Visibility = _data.CoachText != null ? Visibility.Visible : Visibility.Collapsed;
 
-            DayTotal.Text = Format(total);
-            DayPercent.Text = percent;
+            DayTotal.Text = Short(total);
+            DayCaption.Text = caption;
             FillBar(DayBar);
-            DaySleep.Text = _data.SleepMinutes is { } sleep ? $"{sleep / 60}:{sleep % 60:00}" : "—";
-            DaySteps.Text = _data.Steps is { } steps ? steps.ToString("N0", System.Globalization.CultureInfo.GetCultureInfo("uk-UA")) : "—";
+            DaySleep.Text = sleep;
+            DaySteps.Text = steps;
             DayTasks.Text = $"{_data.TasksDone} / {_data.TasksTotal}";
             var top = Math.Max(_data.TopApps.FirstOrDefault()?.Minutes ?? 1, 1);
             DayApps.ItemsSource = _data.TopApps
@@ -175,12 +178,13 @@ namespace FocusTracker.App.Views
                 .ToList();
             DayLimits.ItemsSource = _data.Limits.Take(3)
                 .Select(l => new LimitRow(l.Name, l.LeftMinutes >= 1 ? Format(Math.Floor(l.LeftMinutes)) : "вичерпано",
-                    Res(l.LeftMinutes <= 10 ? "DangerBrush" : "TextBrush")))
+                    l.LeftMinutes <= 10 ? Res("WRed") : Brushes.White))
                 .ToList();
             DayLimitsPanel.Visibility = _data.Limits.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
 
             StripTotal.Text = Short(total);
             StripPercent.Text = percent;
+            StripArc.Data = Arc(22, 9.5, total > 0 ? _data.ProductiveMinutes / total : 0);
 
             UpdateFocus();
         }
@@ -193,56 +197,48 @@ namespace FocusTracker.App.Views
             if (left < TimeSpan.Zero) left = TimeSpan.Zero;
             var leftMinutes = (int)Math.Ceiling(left.TotalMinutes);
 
-            CompactFocus.Text = active ? $"Фокус: залишилось {Format(leftMinutes)} (до {until:HH:mm})" : "";
+            CompactFocus.Text = active ? $"Фокус ще {Format(leftMinutes)} · до {until:HH:mm}" : "";
             CompactFocus.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
             DayFocus.Text = CompactFocus.Text;
             DayFocus.Visibility = CompactFocus.Visibility;
-            StripFocus.Text = active ? $"фокус {Format(leftMinutes)}" : "";
-            StripFocus.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
-            StripFocusDot.Visibility = StripFocus.Visibility;
+            StripCaption.Text = active ? $"фокус ще {Format(leftMinutes)}" : "активно сьогодні";
 
+            double fraction;
             if (active)
             {
                 FocusTimer.Text = left.TotalHours >= 1 ? left.ToString(@"h\:mm\:ss") : left.ToString(@"mm\:ss");
                 FocusUntil.Text = $"до {until:HH:mm}";
-                FocusReason.Text = string.IsNullOrWhiteSpace(_focus.Reason) ? "Фокус-режим" : $"Фокус: {_focus.Reason}";
+                FocusReason.Text = string.IsNullOrWhiteSpace(_focus.Reason) ? "Фокус-режим" : _focus.Reason;
                 FocusBlocked.Text = $"Заблоковано: {string.Join(", ", _focus.BlockedApps)}";
                 FocusBlocked.Visibility = Visibility.Visible;
                 AskFocusButton.Visibility = Visibility.Collapsed;
                 var started = _focus.Started ?? DateTime.Now;
                 var length = (until - started).TotalSeconds;
-                DrawArc(length > 0 ? Math.Clamp(left.TotalSeconds / length, 0, 1) : 0);
+                fraction = length > 0 ? Math.Clamp(left.TotalSeconds / length, 0, 1) : 0;
             }
             else
             {
                 FocusTimer.Text = Short(_data.TotalMinutes);
-                FocusUntil.Text = "сьогодні";
-                FocusReason.Text = "Фокус не увімкнено";
+                FocusUntil.Text = "вимкнено";
+                FocusReason.Text = "активно сьогодні";
                 FocusBlocked.Visibility = Visibility.Collapsed;
                 AskFocusButton.Visibility = _cloud.IsActive ? Visibility.Visible : Visibility.Collapsed;
-                DrawArc(0);
+                fraction = _data.TotalMinutes > 0 ? _data.ProductiveMinutes / _data.TotalMinutes : 0;
             }
+            FocusDoneCol.Width = new GridLength(fraction, GridUnitType.Star);
+            FocusLeftCol.Width = new GridLength(1 - fraction, GridUnitType.Star);
         }
 
-        // Дуга від 12 години за годинниковою стрілкою: скільки фокусу ще лишилось
-        private void DrawArc(double fraction)
+        // Дуга кола радіуса r з центром (c, c) від 12 години за годинниковою стрілкою
+        private static Geometry? Arc(double c, double r, double fraction)
         {
-            const double size = 132, stroke = 10, r = (size - stroke) / 2, c = size / 2;
-            if (fraction <= 0)
-            {
-                FocusArc.Data = null;
-                return;
-            }
-            if (fraction >= 0.9999)
-            {
-                FocusArc.Data = new EllipseGeometry(new Point(c, c), r, r);
-                return;
-            }
+            if (fraction <= 0) return null;
+            if (fraction >= 0.9999) return new EllipseGeometry(new Point(c, c), r, r);
             var angle = fraction * 2 * Math.PI;
             var end = new Point(c + r * Math.Sin(angle), c - r * Math.Cos(angle));
             var figure = new PathFigure { StartPoint = new Point(c, c - r) };
             figure.Segments.Add(new ArcSegment(end, new Size(r, r), 0, fraction > 0.5, SweepDirection.Clockwise, true));
-            FocusArc.Data = new PathGeometry(new[] { figure });
+            return new PathGeometry(new[] { figure });
         }
 
         private void FillBar(Grid bar)
@@ -251,9 +247,9 @@ namespace FocusTracker.App.Views
             bar.ColumnDefinitions.Clear();
             var parts = new[]
             {
-                (_data.ProductiveMinutes, "SuccessBrush"),
-                (_data.NeutralMinutes, "NeutralBrush"),
-                (_data.UnproductiveMinutes, "DangerBrush"),
+                (_data.ProductiveMinutes, "WGreen"),
+                (_data.NeutralMinutes, "WYellow"),
+                (_data.UnproductiveMinutes, "WRed"),
             };
             var any = parts.Sum(p => p.Item1) > 0;
             for (var i = 0; i < parts.Length; i++)
@@ -281,10 +277,10 @@ namespace FocusTracker.App.Views
 
         private Brush CategoryBrush(string? category) => Res(category switch
         {
-            "Продуктивні" => "SuccessBrush",
-            "Суміжні" => "NeutralBrush",
-            "Непродуктивні" => "DangerBrush",
-            _ => "MutedTextBrush",
+            "Продуктивні" => "WGreen",
+            "Суміжні" => "WYellow",
+            "Непродуктивні" => "WRed",
+            _ => "WSoft",
         });
 
         private static string Format(double minutes)

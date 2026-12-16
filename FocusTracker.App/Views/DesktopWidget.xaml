@@ -6,30 +6,49 @@
         WindowStyle="None" AllowsTransparency="True" Background="Transparent"
         ResizeMode="NoResize" ShowInTaskbar="False" ShowActivated="False"
         Topmost="True"
+        FontFamily="Segoe UI Variable Display, Segoe UI"
         MouseLeftButtonDown="Window_MouseLeftButtonDown"
         MouseDoubleClick="Window_MouseDoubleClick">
+    <!-- Material You: тональна синя гама з акценту FocusTracker, як на віджетах телефона -->
     <Window.Resources>
-        <SolidColorBrush x:Key="WidgetBg" Color="#EB151417"/>
-        <SolidColorBrush x:Key="WidgetBorder" Color="#2C2A31"/>
-        <SolidColorBrush x:Key="WidgetTile" Color="#26252B"/>
+        <SolidColorBrush x:Key="WSurface" Color="#F21F2B45"/>
+        <SolidColorBrush x:Key="WTile" Color="#2B3A5C"/>
+        <SolidColorBrush x:Key="WTrack" Color="#33415F"/>
+        <SolidColorBrush x:Key="WLight" Color="#AFC6FF"/>
+        <SolidColorBrush x:Key="WPale" Color="#D6E3FF"/>
+        <SolidColorBrush x:Key="WInk" Color="#0B1D3A"/>
+        <SolidColorBrush x:Key="WInkSoft" Color="#2E4775"/>
+        <SolidColorBrush x:Key="WDeep" Color="#1B4B91"/>
+        <SolidColorBrush x:Key="WSoft" Color="#C9D3EA"/>
+        <SolidColorBrush x:Key="WGreen" Color="#7FD49A"/>
+        <SolidColorBrush x:Key="WYellow" Color="#FFE1A8"/>
+        <SolidColorBrush x:Key="WRed" Color="#FFB4AB"/>
         <Style x:Key="Card" TargetType="Border">
-            <Setter Property="Background" Value="{StaticResource WidgetBg}"/>
-            <Setter Property="BorderBrush" Value="{StaticResource WidgetBorder}"/>
-            <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="CornerRadius" Value="14"/>
+            <Setter Property="Background" Value="{StaticResource WSurface}"/>
+            <Setter Property="CornerRadius" Value="24"/>
         </Style>
-        <Style x:Key="Muted" TargetType="TextBlock">
-            <Setter Property="Foreground" Value="{StaticResource MutedTextBrush}"/>
+        <Style x:Key="Tile" TargetType="Border">
+            <Setter Property="Background" Value="{StaticResource WTile}"/>
+            <Setter Property="CornerRadius" Value="18"/>
+            <Setter Property="Padding" Value="12 10"/>
+        </Style>
+        <Style x:Key="Soft" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource WSoft}"/>
             <Setter Property="FontSize" Value="11"/>
         </Style>
         <Style x:Key="Label" TargetType="TextBlock">
-            <Setter Property="Foreground" Value="{StaticResource HighlightBrush}"/>
+            <Setter Property="Foreground" Value="{StaticResource WLight}"/>
             <Setter Property="FontSize" Value="12"/>
-            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="FontWeight" Value="Bold"/>
         </Style>
         <Style x:Key="Big" TargetType="TextBlock">
-            <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
-            <Setter Property="FontSize" Value="22"/>
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="FontSize" Value="30"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+        </Style>
+        <Style x:Key="Mid" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="FontSize" Value="17"/>
             <Setter Property="FontWeight" Value="Bold"/>
         </Style>
     </Window.Resources>
@@ -38,11 +57,11 @@
         <ContextMenu>
             <MenuItem Header="Відкрити FocusTracker" Click="Open_Click"/>
             <MenuItem x:Name="StyleMenu" Header="Вигляд">
-                <MenuItem Header="Компакт" Tag="compact" IsCheckable="True" Click="Style_Click"/>
+                <MenuItem Header="Сьогодні" Tag="compact" IsCheckable="True" Click="Style_Click"/>
                 <MenuItem Header="Фокус-таймер" Tag="focus" IsCheckable="True" Click="Style_Click"/>
                 <MenuItem Header="План від Коуча" Tag="coach" IsCheckable="True" Click="Style_Click"/>
                 <MenuItem Header="День цілком" Tag="day" IsCheckable="True" Click="Style_Click"/>
-                <MenuItem Header="Смужка" Tag="strip" IsCheckable="True" Click="Style_Click"/>
+                <MenuItem Header="Таблетка" Tag="strip" IsCheckable="True" Click="Style_Click"/>
             </MenuItem>
             <MenuItem x:Name="TopmostItem" Header="Поверх інших вікон" IsCheckable="True" Click="Topmost_Click"/>
             <Separator/>
@@ -51,69 +70,96 @@
     </Window.ContextMenu>
 
     <Grid>
-        <!-- A · Компакт -->
-        <Border x:Name="CompactView" Style="{StaticResource Card}" Width="270" Padding="16 12 16 14">
-            <StackPanel>
-                <DockPanel>
-                    <TextBlock x:Name="UpdatedText" DockPanel.Dock="Right" Style="{StaticResource Muted}" VerticalAlignment="Center"/>
-                    <TextBlock Text="FocusTracker" Style="{StaticResource Label}"/>
-                </DockPanel>
-                <DockPanel Margin="0 6 0 0">
-                    <StackPanel DockPanel.Dock="Right" HorizontalAlignment="Right">
-                        <TextBlock x:Name="CompactPercent" Style="{StaticResource Big}" Foreground="{StaticResource SuccessBrush}" HorizontalAlignment="Right"/>
-                        <TextBlock Text="продуктивно" Style="{StaticResource Muted}" HorizontalAlignment="Right"/>
-                    </StackPanel>
+        <!-- Сьогодні: активний час і частка продуктивного, поруч сон і кроки -->
+        <Border x:Name="CompactView" Style="{StaticResource Card}" Width="330" Padding="12">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="1.15*"/>
+                    <ColumnDefinition Width="8"/>
+                    <ColumnDefinition Width="1*"/>
+                </Grid.ColumnDefinitions>
+                <Border Style="{StaticResource Tile}" Padding="14 12">
                     <StackPanel>
-                        <TextBlock x:Name="CompactTotal" Style="{StaticResource Big}"/>
-                        <TextBlock Text="за комп'ютером сьогодні" Style="{StaticResource Muted}"/>
+                        <DockPanel>
+                            <TextBlock x:Name="UpdatedText" DockPanel.Dock="Right" Style="{StaticResource Soft}" FontSize="10"/>
+                            <TextBlock Text="Сьогодні" Style="{StaticResource Label}"/>
+                        </DockPanel>
+                        <TextBlock x:Name="CompactTotal" Style="{StaticResource Big}" Margin="0 18 0 0"/>
+                        <TextBlock x:Name="CompactCaption" Style="{StaticResource Soft}" TextWrapping="Wrap"/>
+                        <TextBlock x:Name="CompactFocus" Margin="0 6 0 0" FontSize="11" FontWeight="Bold" TextWrapping="Wrap" Foreground="{StaticResource WLight}"/>
+                        <TextBlock x:Name="CompactLimit" Margin="0 4 0 0" FontSize="11" FontWeight="Bold" TextWrapping="Wrap" Foreground="{StaticResource WRed}"/>
                     </StackPanel>
-                </DockPanel>
-                <Grid x:Name="CompactBar" Height="6" Margin="0 10 0 0"/>
-                <TextBlock x:Name="CompactFocus" Margin="0 10 0 0" FontSize="13" TextWrapping="Wrap" Foreground="{StaticResource HighlightBrush}"/>
-                <TextBlock x:Name="CompactLimit" Margin="0 6 0 0" FontSize="13" TextWrapping="Wrap" Foreground="{StaticResource TextBrush}"/>
-            </StackPanel>
-        </Border>
-
-        <!-- B · Фокус-таймер -->
-        <Border x:Name="FocusView" Style="{StaticResource Card}" Width="250" Padding="18" Visibility="Collapsed">
-            <StackPanel HorizontalAlignment="Center">
-                <Grid Width="132" Height="132">
-                    <Ellipse Stroke="{StaticResource WidgetBorder}" StrokeThickness="10"/>
-                    <Path x:Name="FocusArc" Stroke="{StaticResource HighlightBrush}" StrokeThickness="10"
-                          StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
-                    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
-                        <TextBlock x:Name="FocusTimer" FontSize="28" FontWeight="Bold" Foreground="{StaticResource TextBrush}" HorizontalAlignment="Center"/>
-                        <TextBlock x:Name="FocusUntil" Style="{StaticResource Muted}" HorizontalAlignment="Center"/>
-                    </StackPanel>
+                </Border>
+                <Grid Grid.Column="2">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="8"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <Border Style="{StaticResource Tile}">
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="Сон" Style="{StaticResource Label}" FontSize="11"/>
+                            <TextBlock x:Name="CompactSleep" Style="{StaticResource Mid}"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Grid.Row="2" Style="{StaticResource Tile}">
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="Кроки" Style="{StaticResource Label}" FontSize="11"/>
+                            <TextBlock x:Name="CompactSteps" Style="{StaticResource Mid}"/>
+                        </StackPanel>
+                    </Border>
                 </Grid>
-                <TextBlock x:Name="FocusReason" Margin="0 10 0 0" FontSize="13" FontWeight="SemiBold" TextAlignment="Center"
-                           TextWrapping="Wrap" MaxWidth="210" Foreground="{StaticResource TextBrush}"/>
-                <TextBlock x:Name="FocusBlocked" Margin="0 4 0 0" Style="{StaticResource Muted}" FontSize="12" TextAlignment="Center"
-                           TextWrapping="Wrap" MaxWidth="210"/>
-                <Button x:Name="AskFocusButton" Content="Попросити фокус" Margin="0 10 0 0" Height="32" Padding="14 0"
-                        Click="AskFocus_Click" Style="{StaticResource HighlightButtonStyle}" Visibility="Collapsed"/>
-            </StackPanel>
+            </Grid>
         </Border>
 
-        <!-- C · План від Коуча -->
-        <Border x:Name="CoachView" Style="{StaticResource Card}" Width="290" Padding="16 12 16 14" Visibility="Collapsed">
+        <!-- Фокус-таймер: світла тональна картка з великим відліком -->
+        <Border x:Name="FocusView" Background="{StaticResource WLight}" CornerRadius="24" Width="220" Padding="18 16" Visibility="Collapsed">
             <StackPanel>
                 <DockPanel>
-                    <TextBlock x:Name="CoachXp" DockPanel.Dock="Right" FontSize="12" Foreground="{StaticResource SuccessBrush}"/>
-                    <TextBlock x:Name="CoachHeader" Style="{StaticResource Label}"/>
+                    <Border DockPanel.Dock="Right" Background="{StaticResource WPale}" CornerRadius="10" Padding="9 3">
+                        <TextBlock x:Name="FocusUntil" FontSize="11" FontWeight="Bold" Foreground="{StaticResource WInk}"/>
+                    </Border>
+                    <TextBlock Text="Фокус" FontSize="12" FontWeight="Bold" Foreground="{StaticResource WInk}" VerticalAlignment="Center"/>
+                </DockPanel>
+                <TextBlock x:Name="FocusTimer" FontSize="44" FontWeight="Bold" Foreground="{StaticResource WInk}" Margin="0 16 0 0"/>
+                <TextBlock x:Name="FocusReason" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource WInkSoft}"
+                           TextWrapping="Wrap" MaxWidth="184" HorizontalAlignment="Left"/>
+                <TextBlock x:Name="FocusBlocked" Margin="0 2 0 0" FontSize="11" Foreground="{StaticResource WInkSoft}"
+                           TextWrapping="Wrap" MaxWidth="184" HorizontalAlignment="Left"/>
+                <Grid x:Name="FocusBar" Height="8" Margin="0 14 0 0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition x:Name="FocusDoneCol" Width="1*"/>
+                        <ColumnDefinition x:Name="FocusLeftCol" Width="0*"/>
+                    </Grid.ColumnDefinitions>
+                    <Border Grid.ColumnSpan="2" Background="{StaticResource WPale}" CornerRadius="4"/>
+                    <Border Background="{StaticResource WDeep}" CornerRadius="4"/>
+                </Grid>
+                <Button x:Name="AskFocusButton" Content="Попросити фокус" Margin="0 12 0 0" Height="32" Padding="14 0"
+                        HorizontalAlignment="Left" Click="AskFocus_Click" Style="{StaticResource HighlightButtonStyle}" Visibility="Collapsed"/>
+            </StackPanel>
+        </Border>
+
+        <!-- План від Коуча -->
+        <Border x:Name="CoachView" Style="{StaticResource Card}" Width="310" Padding="18 16" Visibility="Collapsed">
+            <StackPanel>
+                <DockPanel>
+                    <Border x:Name="CoachChip" DockPanel.Dock="Right" Background="#C6F0D2" CornerRadius="10" Padding="9 3">
+                        <TextBlock x:Name="CoachXp" FontSize="11" FontWeight="Bold" Foreground="#0B3A1B"/>
+                    </Border>
+                    <TextBlock Text="Задачі від Коуча" FontSize="14" FontWeight="Bold" Foreground="White" VerticalAlignment="Center"/>
                 </DockPanel>
                 <ItemsControl x:Name="CoachTasks" Margin="0 8 0 0">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
-                            <DockPanel Margin="0 4">
-                                <Border Width="16" Height="16" CornerRadius="5" Margin="0 0 10 0" VerticalAlignment="Center"
-                                        BorderBrush="{StaticResource HighlightBrush}" BorderThickness="1">
+                            <DockPanel Margin="0 5">
+                                <Border Width="18" Height="18" CornerRadius="9" Margin="0 0 10 0" VerticalAlignment="Center"
+                                        BorderBrush="{StaticResource WLight}" BorderThickness="1.5">
                                     <Border.Style>
                                         <Style TargetType="Border">
                                             <Setter Property="Background" Value="Transparent"/>
                                             <Style.Triggers>
                                                 <DataTrigger Binding="{Binding Done}" Value="True">
-                                                    <Setter Property="Background" Value="{StaticResource SuccessBrush}"/>
+                                                    <Setter Property="Background" Value="{StaticResource WGreen}"/>
                                                     <Setter Property="BorderThickness" Value="0"/>
                                                 </DataTrigger>
                                             </Style.Triggers>
@@ -123,10 +169,10 @@
                                 <TextBlock Text="{Binding Title}" FontSize="13" TextTrimming="CharacterEllipsis">
                                     <TextBlock.Style>
                                         <Style TargetType="TextBlock">
-                                            <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
+                                            <Setter Property="Foreground" Value="White"/>
                                             <Style.Triggers>
                                                 <DataTrigger Binding="{Binding Done}" Value="True">
-                                                    <Setter Property="Foreground" Value="{StaticResource MutedTextBrush}"/>
+                                                    <Setter Property="Foreground" Value="#8C9AB8"/>
                                                     <Setter Property="TextDecorations" Value="Strikethrough"/>
                                                 </DataTrigger>
                                             </Style.Triggers>
@@ -137,93 +183,100 @@
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
-                <TextBlock x:Name="CoachNoTasks" Text="Задач на сьогодні немає" Style="{StaticResource Muted}" FontSize="12" Margin="0 6 0 0"/>
-                <Border x:Name="CoachNote" Background="{StaticResource WidgetTile}" CornerRadius="10" Padding="12 10" Margin="0 10 0 0">
+                <TextBlock x:Name="CoachNoTasks" Text="Задач на сьогодні немає" Style="{StaticResource Soft}" FontSize="12" Margin="0 8 0 0"/>
+                <Border x:Name="CoachNote" Style="{StaticResource Tile}" Padding="12 10" Margin="0 10 0 0">
                     <TextBlock x:Name="CoachNoteText" FontSize="12" TextWrapping="Wrap" MaxHeight="68" TextTrimming="WordEllipsis"
-                               Foreground="#DAD8DF" LineHeight="17"/>
+                               Foreground="#E1E8FA" LineHeight="17"/>
                 </Border>
             </StackPanel>
         </Border>
 
-        <!-- D · День цілком -->
-        <Border x:Name="DayView" Style="{StaticResource Card}" Width="320" Padding="16 12 16 14" Visibility="Collapsed">
+        <!-- День цілком -->
+        <Border x:Name="DayView" Style="{StaticResource Card}" Width="330" Padding="12" Visibility="Collapsed">
             <StackPanel>
-                <DockPanel>
-                    <StackPanel DockPanel.Dock="Right" HorizontalAlignment="Right">
-                        <TextBlock x:Name="DayPercent" Style="{StaticResource Big}" Foreground="{StaticResource SuccessBrush}" HorizontalAlignment="Right"/>
-                        <TextBlock Text="продуктивно" Style="{StaticResource Muted}" HorizontalAlignment="Right"/>
-                    </StackPanel>
+                <Border Style="{StaticResource Tile}" Padding="14 12">
                     <StackPanel>
+                        <TextBlock Text="Сьогодні" Style="{StaticResource Label}"/>
                         <TextBlock x:Name="DayTotal" Style="{StaticResource Big}"/>
-                        <TextBlock Text="за комп'ютером сьогодні" Style="{StaticResource Muted}"/>
+                        <TextBlock x:Name="DayCaption" Style="{StaticResource Soft}"/>
+                        <Grid x:Name="DayBar" Height="6" Margin="0 8 0 0"/>
                     </StackPanel>
-                </DockPanel>
-                <Grid x:Name="DayBar" Height="6" Margin="0 10 0 0"/>
-                <UniformGrid Columns="3" Margin="-4 10 -4 0">
-                    <Border Background="{StaticResource WidgetTile}" CornerRadius="10" Padding="10 7" Margin="4 0">
+                </Border>
+                <UniformGrid Columns="3" Margin="-4 8 -4 0">
+                    <Border Style="{StaticResource Tile}" Margin="4 0">
                         <StackPanel>
-                            <TextBlock Text="Сон" Style="{StaticResource Muted}"/>
-                            <TextBlock x:Name="DaySleep" FontSize="14" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}"/>
+                            <TextBlock Text="Сон" Style="{StaticResource Label}" FontSize="10"/>
+                            <TextBlock x:Name="DaySleep" FontSize="14" FontWeight="Bold" Foreground="White"/>
                         </StackPanel>
                     </Border>
-                    <Border Background="{StaticResource WidgetTile}" CornerRadius="10" Padding="10 7" Margin="4 0">
+                    <Border Style="{StaticResource Tile}" Margin="4 0">
                         <StackPanel>
-                            <TextBlock Text="Кроки" Style="{StaticResource Muted}"/>
-                            <TextBlock x:Name="DaySteps" FontSize="14" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}"/>
+                            <TextBlock Text="Кроки" Style="{StaticResource Label}" FontSize="10"/>
+                            <TextBlock x:Name="DaySteps" FontSize="14" FontWeight="Bold" Foreground="White"/>
                         </StackPanel>
                     </Border>
-                    <Border Background="{StaticResource WidgetTile}" CornerRadius="10" Padding="10 7" Margin="4 0">
+                    <Border Style="{StaticResource Tile}" Margin="4 0">
                         <StackPanel>
-                            <TextBlock Text="Задачі" Style="{StaticResource Muted}"/>
-                            <TextBlock x:Name="DayTasks" FontSize="14" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}"/>
+                            <TextBlock Text="Задачі" Style="{StaticResource Label}" FontSize="10"/>
+                            <TextBlock x:Name="DayTasks" FontSize="14" FontWeight="Bold" Foreground="White"/>
                         </StackPanel>
                     </Border>
                 </UniformGrid>
-                <TextBlock Text="Найбільше часу" Style="{StaticResource Muted}" Margin="0 12 0 4"/>
-                <ItemsControl x:Name="DayApps">
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate>
-                            <Grid Margin="0 3">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="90"/>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="50"/>
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Text="{Binding Name}" FontSize="12" TextTrimming="CharacterEllipsis" Foreground="{StaticResource TextBrush}"/>
-                                <Border Grid.Column="1" Height="5" CornerRadius="2.5" Background="{StaticResource WidgetBorder}" Margin="6 0" VerticalAlignment="Center">
-                                    <Border Height="5" CornerRadius="2.5" HorizontalAlignment="Left" Width="{Binding BarWidth}" Background="{Binding Color}"/>
-                                </Border>
-                                <TextBlock Grid.Column="2" Text="{Binding Time}" FontSize="12" HorizontalAlignment="Right" Foreground="{StaticResource MutedTextBrush}"/>
-                            </Grid>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
-                <StackPanel x:Name="DayLimitsPanel">
-                    <TextBlock Text="Ліміти — залишилось" Style="{StaticResource Muted}" Margin="0 10 0 2"/>
-                    <ItemsControl x:Name="DayLimits">
+                <StackPanel Margin="6 0">
+                    <TextBlock Text="Найбільше часу" Style="{StaticResource Label}" FontSize="11" Margin="0 12 0 4"/>
+                    <ItemsControl x:Name="DayApps">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
-                                <DockPanel Margin="0 2">
-                                    <TextBlock DockPanel.Dock="Right" Text="{Binding Left}" FontSize="12" Foreground="{Binding Color}"/>
-                                    <TextBlock Text="{Binding Name}" FontSize="12" TextTrimming="CharacterEllipsis" Foreground="{StaticResource TextBrush}"/>
-                                </DockPanel>
+                                <Grid Margin="0 3">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="90"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="46"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="{Binding Name}" FontSize="12" TextTrimming="CharacterEllipsis" Foreground="White"/>
+                                    <Border Grid.Column="1" Height="6" CornerRadius="3" Background="{StaticResource WTrack}" Margin="6 0" VerticalAlignment="Center">
+                                        <Border Height="6" CornerRadius="3" HorizontalAlignment="Left" Width="{Binding BarWidth}" Background="{Binding Color}"/>
+                                    </Border>
+                                    <TextBlock Grid.Column="2" Text="{Binding Time}" FontSize="12" HorizontalAlignment="Right" Foreground="{StaticResource WSoft}"/>
+                                </Grid>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
+                    <StackPanel x:Name="DayLimitsPanel">
+                        <TextBlock Text="Ліміти — залишилось" Style="{StaticResource Label}" FontSize="11" Margin="0 10 0 2"/>
+                        <ItemsControl x:Name="DayLimits">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <DockPanel Margin="0 2">
+                                        <TextBlock DockPanel.Dock="Right" Text="{Binding Left}" FontSize="12" FontWeight="Bold" Foreground="{Binding Color}"/>
+                                        <TextBlock Text="{Binding Name}" FontSize="12" TextTrimming="CharacterEllipsis" Foreground="White"/>
+                                    </DockPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                    <TextBlock x:Name="DayFocus" Margin="0 10 0 4" FontSize="12" FontWeight="Bold" Foreground="{StaticResource WLight}"/>
                 </StackPanel>
-                <TextBlock x:Name="DayFocus" Margin="0 10 0 0" FontSize="12" Foreground="{StaticResource HighlightBrush}"/>
             </StackPanel>
         </Border>
 
-        <!-- E · Смужка -->
-        <Border x:Name="StripView" Style="{StaticResource Card}" CornerRadius="18" Padding="14 8" Visibility="Collapsed">
+        <!-- Таблетка -->
+        <Border x:Name="StripView" Background="{StaticResource WPale}" CornerRadius="30" Padding="8 8 20 8" Visibility="Collapsed">
             <StackPanel Orientation="Horizontal">
-                <Ellipse Width="8" Height="8" Fill="{StaticResource SuccessBrush}" VerticalAlignment="Center" Margin="0 0 10 0"/>
-                <TextBlock x:Name="StripTotal" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}"/>
-                <TextBlock Text="  ·  " FontSize="13" Foreground="{StaticResource MutedTextBrush}"/>
-                <TextBlock x:Name="StripPercent" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource SuccessBrush}"/>
-                <TextBlock x:Name="StripFocusDot" Text="  ·  " FontSize="13" Foreground="{StaticResource MutedTextBrush}"/>
-                <TextBlock x:Name="StripFocus" FontSize="13" Foreground="{StaticResource HighlightBrush}"/>
+                <Grid Width="44" Height="44" VerticalAlignment="Center">
+                    <Ellipse Fill="{StaticResource WDeep}"/>
+                    <Ellipse Width="22" Height="22" Stroke="#3F6CB0" StrokeThickness="3"/>
+                    <Path x:Name="StripArc" Stroke="{StaticResource WPale}" StrokeThickness="3" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                    <Ellipse Width="5" Height="5" Fill="{StaticResource WPale}"/>
+                </Grid>
+                <StackPanel Margin="12 0 18 0" VerticalAlignment="Center">
+                    <TextBlock x:Name="StripTotal" FontSize="20" FontWeight="Bold" Foreground="{StaticResource WInk}"/>
+                    <TextBlock x:Name="StripCaption" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource WInkSoft}"/>
+                </StackPanel>
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock x:Name="StripPercent" FontSize="20" FontWeight="Bold" Foreground="#1B6B3A" HorizontalAlignment="Right"/>
+                    <TextBlock Text="продуктивно" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource WInkSoft}"/>
+                </StackPanel>
             </StackPanel>
         </Border>
     </Grid>

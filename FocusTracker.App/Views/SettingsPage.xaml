@@ -359,11 +359,11 @@
                     <TextBlock Text="Вигляд" Foreground="White" VerticalAlignment="Center" Margin="0 0 10 0"/>
                     <ComboBox x:Name="WidgetStyleBox" Width="200" Style="{StaticResource CustomComboBox}"
                               SelectionChanged="WidgetStyle_Changed">
-                        <ComboBoxItem Content="Компакт" Tag="compact"/>
+                        <ComboBoxItem Content="Сьогодні" Tag="compact"/>
                         <ComboBoxItem Content="Фокус-таймер" Tag="focus"/>
                         <ComboBoxItem Content="План від Коуча" Tag="coach"/>
                         <ComboBoxItem Content="День цілком" Tag="day"/>
-                        <ComboBoxItem Content="Смужка" Tag="strip"/>
+                        <ComboBoxItem Content="Таблетка" Tag="strip"/>
                     </ComboBox>
                 </StackPanel>
 

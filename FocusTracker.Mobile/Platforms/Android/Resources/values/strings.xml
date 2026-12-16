@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="focus_widget_description">Компакт: час за всіма пристроями, частка продуктивного, фокус і найближчий ліміт</string>
-    <string name="focus_widget_ring_description">Кільце: частка продуктивного часу сьогодні</string>
+    <string name="focus_widget_description">Сьогодні: активний час, частка продуктивного, сон і кроки</string>
+    <string name="focus_widget_pill_description">Таблетка: активний час і частка продуктивного в один рядок</string>
+    <string name="focus_widget_ring_description">Кільце: частка продуктивного й скільки лишилось фокусу</string>
     <string name="focus_widget_timer_description">Фокус-таймер: скільки ще триває фокус-режим</string>
     <string name="focus_widget_coach_description">План від Коуча: задачі на сьогодні й остання порада</string>
     <string name="focus_widget_day_description">День цілком: час, сон, кроки, топ програм і ліміти</string>
