@@ -228,12 +228,32 @@ public class PillWidget : HomeWidget
 {
     protected override int Layout => Resource.Layout.focus_widget_pill;
 
+    // Лише числа: активний час, залишок фокусу (системний таймер), задачі, найближчий ліміт
     protected override void Fill(Context context, RemoteViews views, WidgetData.Summary? s)
     {
-        views.SetImageViewBitmap(Resource.Id.widget_ring, Rings(AColor.ParseColor("#3A3942"), (ProductiveFraction(s), AColor.ParseColor("#6EA8FE"))));
-        views.SetTextViewText(Resource.Id.widget_total, s == null ? "—" : Short(s.TotalSeconds / 60));
-        views.SetTextViewText(Resource.Id.widget_caption, FocusLine()?.ToLowerInvariant() ?? "активно сьогодні");
-        views.SetTextViewText(Resource.Id.widget_percent, Percent(s));
+        var minutes = (int)((s?.TotalSeconds ?? 0) / 60);
+        views.SetTextViewText(Resource.Id.widget_total, s == null ? "—" : $"{minutes / 60}:{minutes % 60:00}");
+
+        if (FocusState.IsActive && FocusState.UntilUtc is { } until && until > DateTime.UtcNow)
+        {
+            views.SetChronometer(Resource.Id.widget_timer, SystemClock.ElapsedRealtime() + (long)(until - DateTime.UtcNow).TotalMilliseconds, null, true);
+            views.SetChronometerCountDown(Resource.Id.widget_timer, true);
+            Show(views, Resource.Id.widget_focus_box, true);
+        }
+        else
+        {
+            views.SetChronometer(Resource.Id.widget_timer, SystemClock.ElapsedRealtime(), null, false);
+            Show(views, Resource.Id.widget_focus_box, false);
+        }
+
+        Show(views, Resource.Id.widget_tasks_box, s is { TasksTotal: > 0 });
+        if (s is { TasksTotal: > 0 })
+            views.SetTextViewText(Resource.Id.widget_tasks, $"{s.TasksDone}/{s.TasksTotal}");
+
+        var limit = s?.Limits.Where(l => l.LeftMinutes <= 30).OrderBy(l => l.LeftMinutes).FirstOrDefault();
+        Show(views, Resource.Id.widget_limit_box, limit != null);
+        if (limit != null)
+            views.SetTextViewText(Resource.Id.widget_limit, limit.LeftMinutes >= 1 ? $"{(int)limit.LeftMinutes}′" : "0′");
     }
 }
 

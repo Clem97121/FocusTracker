@@ -261,22 +261,26 @@
         </Border>
 
         <!-- Таблетка -->
-        <Border x:Name="StripView" Background="#F2151417" CornerRadius="30" Padding="8 8 20 8" Visibility="Collapsed">
-            <StackPanel Orientation="Horizontal">
-                <Grid Width="44" Height="44" VerticalAlignment="Center">
-                    <Ellipse Fill="#26272E"/>
-                    <Ellipse Width="22" Height="22" Stroke="#3A3942" StrokeThickness="3"/>
-                    <Path x:Name="StripArc" Stroke="#6EA8FE" StrokeThickness="3" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
-                    <Ellipse Width="5" Height="5" Fill="#6EA8FE"/>
-                </Grid>
-                <StackPanel Margin="12 0 18 0" VerticalAlignment="Center">
-                    <TextBlock x:Name="StripTotal" FontSize="20" FontWeight="Bold" Foreground="White"/>
-                    <TextBlock x:Name="StripCaption" FontSize="11" FontWeight="SemiBold" Foreground="#A8A6B0"/>
+        <Border x:Name="StripView" Background="#8C14161E" BorderBrush="#24FFFFFF" BorderThickness="1" CornerRadius="30" Padding="12 0" Height="60" Visibility="Collapsed">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <StackPanel x:Name="StripTimeBox" Orientation="Horizontal" VerticalAlignment="Center" Margin="10 0">
+                    <Grid Width="14" Height="14" VerticalAlignment="Center"><Ellipse Width="11" Height="11" Stroke="#BFFFFFFF" StrokeThickness="1.6"/><Path Width="14" Height="14" Stretch="None" VerticalAlignment="Center" Data="M7,4 L7,7 L9,8.5" Stroke="#BFFFFFFF" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/></Grid>
+                    <TextBlock x:Name="StripTotal" Margin="5 0 0 0" FontSize="17" FontWeight="Bold" Foreground="White" VerticalAlignment="Center"/>
                 </StackPanel>
-                <StackPanel VerticalAlignment="Center">
-                    <TextBlock x:Name="StripPercent" FontSize="20" FontWeight="Bold" Foreground="{StaticResource WGreen}" HorizontalAlignment="Right"/>
-                    <TextBlock Text="продуктивно" FontSize="11" FontWeight="SemiBold" Foreground="#A8A6B0"/>
+                <StackPanel x:Name="StripFocusBox" Orientation="Horizontal" VerticalAlignment="Center" Margin="10 0">
+                    <Grid Width="14" Height="14" VerticalAlignment="Center"><Ellipse Width="11" Height="11" Stroke="#BFFFFFFF" StrokeThickness="1.6"/><Ellipse Width="4" Height="4" Fill="#BFFFFFFF"/></Grid>
+                    <TextBlock x:Name="StripFocus" Margin="5 0 0 0" FontSize="17" FontWeight="Bold" Foreground="#6EA8FE" VerticalAlignment="Center"/>
                 </StackPanel>
+                <StackPanel x:Name="StripTasksBox" Orientation="Horizontal" VerticalAlignment="Center" Margin="10 0">
+                    <Grid Width="14" Height="14" VerticalAlignment="Center"><Rectangle Width="11" Height="11" RadiusX="3" RadiusY="3" Stroke="#BFFFFFFF" StrokeThickness="1.6"/><Path Width="14" Height="14" Stretch="None" VerticalAlignment="Center" Data="M4.3,7.2 L6.2,9.1 L9.8,5.3" Stroke="#BFFFFFFF" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/></Grid>
+                    <TextBlock x:Name="StripTasks" Margin="5 0 0 0" FontSize="17" FontWeight="Bold" Foreground="White" VerticalAlignment="Center"/>
+                </StackPanel>
+                <Border x:Name="StripLimitBox" Background="#33FF8A80" CornerRadius="14" Padding="10 4" Margin="10 0" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal">
+                        <Path Width="14" Height="14" Stretch="None" VerticalAlignment="Center" Data="M3,1.5 L11,1.5 M3,12.5 L11,12.5 M4,1.5 C4,5 10,5 10,7 C10,9 4,9 4,12.5 M10,1.5 C10,5 4,5 4,7" Stroke="#FF8A80" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                        <TextBlock x:Name="StripLimit" Margin="5 0 0 0" FontSize="15" FontWeight="Bold" Foreground="#FF8A80" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Border>
             </StackPanel>
         </Border>
     </Grid>
