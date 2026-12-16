@@ -31,6 +31,8 @@ namespace FocusTracker.App.Services
             settings.Changed += s => _idle.Threshold = TimeSpan.FromMinutes(s.IdleThresholdMinutes);
         }
 
+        private static readonly string OwnProcess = System.Diagnostics.Process.GetCurrentProcess().ProcessName;
+
         public bool IsPresent(string appName)
         {
             var now = DateTime.Now;
@@ -49,6 +51,9 @@ namespace FocusTracker.App.Services
 
         private bool IsMediaActive(string appName)
         {
+            // Власне вікно без рамки, розгорнуте на весь екран, виглядало як «повноекранне відео»:
+            // відкритий і забутий FocusTracker рахувався годинами. Сам він ніколи не буває переглядом.
+            if (appName.Equals(OwnProcess, StringComparison.OrdinalIgnoreCase)) return false;
             try
             {
                 return _media.IsMediaActive(appName);
