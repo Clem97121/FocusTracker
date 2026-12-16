@@ -6,10 +6,13 @@ using FocusTracker.Domain;
 using Microsoft.Extensions.DependencyInjection;
 using System;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media.Animation;
 using System.Windows.Media;
 using System.Windows.Threading;
 
@@ -38,6 +41,9 @@ namespace FocusTracker.App.Views
         private bool _dragging;
         private string _style = "compact";
         private bool _refreshing;
+        private readonly DispatcherTimer _hoverTimer;
+        private bool _hideOnHover;
+        private bool _faded;
 
         public event Action? OpenRequested;
 
@@ -54,7 +60,12 @@ namespace FocusTracker.App.Views
             _clockTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
             _clockTimer.Tick += (_, _) => UpdateFocus();
 
+            // Курсор стежимо самі: коли вікно пропускає кліки, подій миші воно вже не отримує
+            _hoverTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(60) };
+            _hoverTimer.Tick += (_, _) => CheckHover();
+
             ApplyTopmost(_settings.Current.WidgetTopmost);
+            ApplyHideOnHover(_settings.Current.WidgetHideOnHover);
             ApplyStyle(_settings.Current.WidgetStyle);
             _focus.Changed += OnFocusChanged;
 
@@ -90,6 +101,7 @@ namespace FocusTracker.App.Views
                 _dataTimer.Stop();
                 _clockTimer.Stop();
                 _placeRetries.Stop();
+                _hoverTimer.Stop();
                 _focus.Changed -= OnFocusChanged;
                 Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnDisplayChanged;
             };
@@ -100,6 +112,64 @@ namespace FocusTracker.App.Views
             Topmost = topmost;
             TopmostItem.IsChecked = topmost;
         }
+
+        public void ApplyHideOnHover(bool enabled)
+        {
+            _hideOnHover = enabled;
+            HideOnHoverItem.IsChecked = enabled;
+            if (enabled) _hoverTimer.Start();
+            else
+            {
+                _hoverTimer.Stop();
+                SetFaded(false);
+            }
+        }
+
+        // Курсор над віджетом → плавно зникає і стає «прозорим» для кліків; курсор пішов або
+        // натиснуто Ctrl → повертається. Під час перетягування й відкритого меню не зникає.
+        private void CheckHover()
+        {
+            if (!IsLoaded || !IsVisible) return;
+            var hwnd = new WindowInteropHelper(this).Handle;
+            if (hwnd == IntPtr.Zero || !GetCursorPos(out var p) || !GetWindowRect(hwnd, out var r)) return;
+            var inside = p.X >= r.Left && p.X < r.Right && p.Y >= r.Top && p.Y < r.Bottom;
+            var ctrl = (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0;
+            var menuOpen = ContextMenu?.IsOpen == true;
+            SetFaded(inside && !ctrl && !_dragging && !menuOpen);
+        }
+
+        private void SetFaded(bool faded)
+        {
+            if (faded == _faded) return;
+            _faded = faded;
+            var hwnd = new WindowInteropHelper(this).Handle;
+            if (hwnd != IntPtr.Zero)
+            {
+                var ex = GetWindowLong(hwnd, GWL_EXSTYLE);
+                SetWindowLong(hwnd, GWL_EXSTYLE, faded ? ex | WS_EX_TRANSPARENT : ex & ~WS_EX_TRANSPARENT);
+            }
+            var fade = new DoubleAnimation(faded ? 0 : 1, TimeSpan.FromMilliseconds(faded ? 180 : 280))
+            {
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
+            };
+            BeginAnimation(OpacityProperty, fade);
+        }
+
+        private const int GWL_EXSTYLE = -20;
+        private const int WS_EX_TRANSPARENT = 0x20;
+        private const int VK_CONTROL = 0x11;
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct POINT { public int X, Y; }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct RECT { public int Left, Top, Right, Bottom; }
+
+        [DllImport("user32.dll")] private static extern bool GetCursorPos(out POINT point);
+        [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr hwnd, out RECT rect);
+        [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
+        [DllImport("user32.dll")] private static extern int GetWindowLong(IntPtr hwnd, int index);
+        [DllImport("user32.dll")] private static extern int SetWindowLong(IntPtr hwnd, int index, int value);
 
         public void ApplyStyle(string? style)
         {
@@ -379,6 +449,12 @@ namespace FocusTracker.App.Views
         {
             var topmost = TopmostItem.IsChecked;
             _settings.Update(s => s.WidgetTopmost = topmost);
+        }
+
+        private void HideOnHover_Click(object sender, RoutedEventArgs e)
+        {
+            var enabled = HideOnHoverItem.IsChecked;
+            _settings.Update(s => s.WidgetHideOnHover = enabled);
         }
 
         private void Hide_Click(object sender, RoutedEventArgs e) =>

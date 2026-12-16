@@ -44,6 +44,7 @@ namespace FocusTracker.App.Services
                 else
                 {
                     _widget.ApplyTopmost(settings.WidgetTopmost);
+                    _widget.ApplyHideOnHover(settings.WidgetHideOnHover);
                     _widget.ApplyStyle(settings.WidgetStyle);
                 }
             }
