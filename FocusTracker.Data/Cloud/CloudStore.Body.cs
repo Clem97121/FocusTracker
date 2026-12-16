@@ -4,7 +4,8 @@ namespace FocusTracker.Data.Cloud
 {
     // Сон і кроки за день для сторінки статистики. Таблиці створює хмарна функція Коуча,
     // тож будь-якої з них може ще не бути: тоді просто немає даних.
-    public record CloudBodyDay(DateOnly Date, int? SleepMinutes, int? Steps);
+    // SleepRange — «03:50–11:20», коли відомо, коли ліг і встав.
+    public record CloudBodyDay(DateOnly Date, int? SleepMinutes, int? Steps, string? SleepRange = null);
 
     public partial class CloudStore
     {
@@ -12,6 +13,7 @@ namespace FocusTracker.Data.Cloud
         {
             var sleep = new Dictionary<DateOnly, int>();
             var steps = new Dictionary<DateOnly, int>();
+            var ranges = new Dictionary<DateOnly, string>();
 
             await using var connection = await OpenAsync(token);
 
@@ -23,6 +25,21 @@ namespace FocusTracker.Data.Cloud
                 var date = DateOnly.FromDateTime(reader.GetDateTime(0));
                 if (!reader.IsDBNull(1)) sleep[date] = reader.GetInt32(1);
                 if (!reader.IsDBNull(2)) steps[date] = reader.GetInt32(2);
+            }, token);
+
+            // Сон минулих ночей, який функція Коуча оновлює кожні 5 хв — є одразу після пробудження,
+            // а підсумок дня (ft_coach_days) з'являється лише після завершення дня
+            await ReadOptionalAsync(connection, """
+                select date, minutes, bed, wake from public.ft_sleep_nights where date between @from and @to;
+                """, from, to, reader =>
+            {
+                var date = DateOnly.FromDateTime(reader.GetDateTime(0));
+                var minutes = reader.GetInt32(1);
+                if (minutes <= 0) return;
+                sleep[date] = minutes;
+                var bed = reader.GetString(2);
+                var wake = reader.GetString(3);
+                if (bed.Length > 0 && wake.Length > 0) ranges[date] = $"{bed}–{wake}";
             }, token);
 
             // Кроки з телефона (Health Connect) — свіжіші, ніж підсумок дня
@@ -39,7 +56,9 @@ namespace FocusTracker.Data.Cloud
                 """, from, to, reader =>
             {
                 var minutes = Convert.ToDouble(reader.GetValue(1));
-                if (minutes > 0) sleep[DateOnly.FromDateTime(reader.GetDateTime(0))] = (int)Math.Round(minutes);
+                if (minutes <= 0) return;
+                var date = DateOnly.FromDateTime(reader.GetDateTime(0));
+                sleep[date] = (int)Math.Round(minutes);
             }, token);
 
             var result = new Dictionary<DateOnly, CloudBodyDay>();
@@ -47,7 +66,8 @@ namespace FocusTracker.Data.Cloud
             {
                 result[date] = new CloudBodyDay(date,
                     sleep.TryGetValue(date, out var s) ? s : null,
-                    steps.TryGetValue(date, out var st) ? st : null);
+                    steps.TryGetValue(date, out var st) ? st : null,
+                    ranges.TryGetValue(date, out var r) ? r : null);
             }
             return result;
         }
