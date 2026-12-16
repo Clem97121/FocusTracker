@@ -161,7 +161,7 @@ async function computeDays(sql: Sql, tz: string, dates: string[]) {
   const hourly = await sql`
     select h.date::text as date, h.hour, h.app_name as app, coalesce(p.category, ${NEUTRAL}) as category,
            sum(h.total_seconds)::float as seconds
-    from public.ft_hourly_usage h left join public.ft_programs p on p.identifier = h.app_name
+    from public.ft_usage_valid h left join public.ft_programs p on p.identifier = h.app_name
     where h.date between ${from}::date and ${to}::date + 1
       and not coalesce(p.is_hidden, false)
     group by h.date, h.hour, h.app_name, p.category`;
@@ -553,7 +553,7 @@ export async function executeHistoryTool(
     const days = await dayIndex(sql, tz, from);
     const rows = await sql`
       select h.date::text as date, h.hour, h.app_name as app, sum(h.total_seconds)::float as seconds
-      from public.ft_hourly_usage h
+      from public.ft_usage_valid h
       where h.date between ${from}::date and ${to}::date + 1 and h.app_name ilike ${"%" + app + "%"}
       group by 1, 2, 3`;
     const buckets = new Map<string, number>();
