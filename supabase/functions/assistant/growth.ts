@@ -457,7 +457,7 @@ async function minutesInPrograms(sql: Sql, programs: string[], createdLocal: str
   const created = createdLocal.slice(0, 13); // ГГГГ-ММ-ДДTГГ
   if (created.length < 13) return 0;
   const [row] = await sql`
-    select coalesce(sum(active_seconds), 0)::float8 as seconds from public.ft_hourly_usage
+    select coalesce(sum(active_seconds), 0)::float8 as seconds from public.ft_usage_valid
     where lower(app_name) = any(${sql.array(programs.map((p) => p.toLowerCase()))})
       and (date::text || 'T' || lpad(hour::text, 2, '0')) > ${created}`;
   return Math.floor(Number(row.seconds) / 60);

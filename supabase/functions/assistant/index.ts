@@ -39,6 +39,10 @@ import { cleanupPlaces, describePlaces, executePlaceTool, placeTools } from "./p
 import { describeScreens, describeScreensRecent, ensureScreensSchema } from "./screens.ts";
 import { describeVoiceRecent, ensureVoiceSchema } from "./voice.ts";
 import { describeLongTerm, ensureHistorySchema, executeHistoryTool, historyTools, refreshDays, summarizeNext, summaryDue } from "./history.ts";
+import {
+  AUDIT_PLAN_TASK, AUDIT_REVIEW_TASK, RECENT_KEEP_HOURS, TIMELINE_MARK, auditTools, dayBounds, dayTimeline, describeAudit,
+  ensureAuditSchema, executeAuditTool, hasSuspicious,
+} from "./audit.ts";
 import { CONSOLIDATE_TASK, RECONCILE_TASK, describeMemory, ensureMemorySchema, executeMemoryTool, journalTool, memoryTools } from "./memory.ts";
 
 // Від імені асистента пишуться задачі в ft_entities (updated_by). Пристрої завантажують
@@ -179,13 +183,15 @@ async function exclusive<T>(work: () => Promise<T>): Promise<T | "busy"> {
 
 async function tick(): Promise<string> {
   const outcome = await exclusive(async () => {
-    await sql`delete from public.ft_recent_activity where at < now() - interval '3 hours'`;
+    // Вікна з ПК тримаємо до ранку наступного дня: з них хронологія дня (audit.ts)
+    await sql`delete from public.ft_recent_activity where at < now() - make_interval(hours => ${RECENT_KEEP_HOURS})`;
 
     const settings = await loadSettings();
     if (!settings?.enabled) return "disabled";
     await ensureMemorySchema(sql);
     await ensureProgramsSchema(sql);
     await ensureBodySchema(sql);
+    await ensureAuditSchema(sql);
     await cleanupPlaces(sql).catch((e) => console.error("місця", e));
 
     const now = new Date();
@@ -539,6 +545,7 @@ function tools(kind: Kind, s: Settings): BetaTool[] {
   list.push(...memoryTools, ...historyTools);
   if (kind === "chat" || kind === "review") list.push(...bodyTools, ...receiptTools, ...placeTools);
   if (kind === "review") list.push(journalTool);
+  if (kind === "chat" || kind === "review" || kind === "plan") list.push(...auditTools);
   return list;
 }
 
@@ -572,6 +579,7 @@ async function run(kind: Kind, s: Settings, active: Presence | null, event = fal
   const today = day.day;
   s = await effectiveRules(s, today);
   await ensureHistorySchema(sql);
+  await ensureAuditSchema(sql);
   const memory = await describeMemory(sql, today) + "\n\n" + await describeLongTerm(sql, today);
   let context = await describeNow(s, active, day);
 
@@ -579,6 +587,18 @@ async function run(kind: Kind, s: Settings, active: Presence | null, event = fal
   let escalation: Escalation | null = null;
   let forced = false;
   let task = kind === "chat" ? "" : TASKS[kind];
+  const nowLocal = zoned(new Date(), s.timeZone).iso.slice(0, 16);
+  // Вечірній підсумок: перевірка статистики дня й хронологія (audit.ts)
+  if (kind === "review") {
+    context += "\n" + await describeAudit(sql, s.timeZone, day.start, nowLocal, null, "Сьогодні");
+    task += AUDIT_REVIEW_TASK;
+  }
+  // Ранковий план: учорашній вечір міг рахуватись, поки він засинав, — це видно лише після сну
+  const yesterday = kind === "plan" ? await yesterdayTail(day, s.timeZone) : null;
+  if (yesterday && await hasSuspicious(sql, s.timeZone, yesterday.tailStart, yesterday.end, yesterday.bed)) {
+    context += "\n" + await describeAudit(sql, s.timeZone, yesterday.tailStart, yesterday.end, yesterday.bed, "Учора перед сном");
+    task += AUDIT_PLAN_TASK;
+  }
   if (kind === "check" || kind === "offhours") {
     escalation = await measureEscalation(sql, active?.foreground_app ?? null);
     context += "\n## Реакція на тебе\n" + describeEscalation(escalation, (d) => zoned(d, s.timeZone).hhmm) + "\n";
@@ -683,6 +703,11 @@ async function run(kind: Kind, s: Settings, active: Presence | null, event = fal
   if (kind === "growth" && skillsCreated && texts.length > 0) {
     await sql`insert into public.ft_assistant_messages (role, kind, text, status) values ('assistant', 'chat', ${texts.at(-1)!}, 'done')`;
   }
+  // Хронологія — окремим повідомленням у чат (без push), уже з позначками невалідного, щоб він міг перевірити сам
+  if (kind === "review") await postTimeline(s.timeZone, day.day, day.start, nowLocal, "").catch(logError);
+  if (yesterday?.reviewedAt && yesterday.reviewedAt < yesterday.end) {
+    await postTimeline(s.timeZone, yesterday.date, yesterday.reviewedAt, yesterday.end, " — після вечірнього підсумку").catch(logError);
+  }
   // У перевірках і плані текст поза інструментами — міркування моделі, користувачу його не показуємо
   await sql`update public.ft_assistant_state set last_error = null where id = 1`;
 }
@@ -721,7 +746,8 @@ async function chatHistory(tz: string): Promise<BetaMessageParam[]> {
     const role = row.role === "user" ? "user" : "assistant";
     const at = zoned(new Date(row.created_at), tz).iso;
     const stamp = `[${at.slice(8, 10)}.${at.slice(5, 7)} ${at.slice(11, 16)}]`;
-    const text = `${stamp} ${row.kind === "chat" ? row.text : `[${row.kind}] ${row.text}`}`;
+    const body = shortTimeline(String(row.text));
+    const text = `${stamp} ${row.kind === "chat" ? body : `[${row.kind}] ${body}`}`;
     const blocks: BetaContentBlockParam[] = [];
     const image = images.get(String(row.id));
     // Телефон зберігає фото як data URL: data:image/jpeg;base64,…
@@ -794,7 +820,8 @@ async function executeTool(
     default: {
       const result = await executeGrowthTool(sql, name, input, s.timeZone, today) ?? await executeEntityTool(sql, name, input) ?? await executeProgramTool(sql, name, input)
         ?? await executeMemoryTool(sql, name, input, today)
-        ?? await executeHistoryTool(sql, name, input, s.timeZone) ?? await executeBodyTool(sql, name, input, s.timeZone, today) ?? await executePlaceTool(sql, name, input, s.timeZone) ?? await executeReceiptTool(name, input, today);
+        ?? await executeHistoryTool(sql, name, input, s.timeZone) ?? await executeBodyTool(sql, name, input, s.timeZone, today) ?? await executePlaceTool(sql, name, input, s.timeZone) ?? await executeReceiptTool(name, input, today)
+        ?? await executeAuditTool(sql, name, input, s.timeZone, zoned(new Date(), s.timeZone).iso.slice(0, 16));
       if (result !== null) return result;
       throw new Error(`Невідомий інструмент ${name}`);
     }
@@ -956,7 +983,7 @@ async function describeNow(s: Settings, active: Presence | null, day: UserDay): 
   out.push(today.length === 0
     ? "(ще не було)"
     : today.reverse().map((m) =>
-      `${zoned(new Date(m.created_at), tz).hhmm} [${m.role === "user" ? "користувач" : m.kind}] ${m.text}`).join("\n"));
+      `${zoned(new Date(m.created_at), tz).hhmm} [${m.role === "user" ? "користувач" : m.kind}] ${shortTimeline(m.text)}`).join("\n"));
 
   return out.join("\n");
 }
@@ -998,7 +1025,7 @@ async function describeToday(day: UserDay, now: string): Promise<string> {
   const rows = await sql`
     select h.app_name, h.date::text as date, h.hour, coalesce(p.category, 'Суміжні') as category,
            sum(h.total_seconds) as total, sum(h.active_seconds) as active
-    from public.ft_hourly_usage h left join public.ft_programs p on p.identifier = h.app_name
+    from public.ft_usage_valid h left join public.ft_programs p on p.identifier = h.app_name
     where h.date >= ${from}::date
     group by h.app_name, h.date, h.hour, p.category`;
   const byApp = new Map<string, { app_name: string; category: string; total: number; active: number }>();
@@ -1045,7 +1072,7 @@ async function describeToday(day: UserDay, now: string): Promise<string> {
 async function describeWeek(day: UserDay): Promise<string> {
   const rows = await sql`
     select h.date::text as date, h.hour, h.app_name, coalesce(p.category, 'Суміжні') as category, sum(h.total_seconds) as total
-    from public.ft_hourly_usage h left join public.ft_programs p on p.identifier = h.app_name
+    from public.ft_usage_valid h left join public.ft_programs p on p.identifier = h.app_name
     where h.date >= ${day.day}::date - 8 and h.date <= ${day.day}::date + 1
     group by h.date, h.hour, h.app_name, p.category`;
 
@@ -1073,6 +1100,41 @@ async function describeWeek(day: UserDay): Promise<string> {
       `${[...categories].map(([c, t]) => `${c} ${duration(t)}`).join(", ")}; топ: ${top.join(", ")}`);
   }
   return lines.join("\n") + "\n";
+}
+
+// ===================== Хронологія дня =====================
+
+async function postTimeline(tz: string, date: string, start: string, end: string, suffix: string) {
+  const timeline = await dayTimeline(sql, tz, start, end);
+  if (timeline.startsWith("(")) return; // даних за цей час немає
+  const text = `${TIMELINE_MARK} Хронологія дня ${date.slice(8, 10)}.${date.slice(5, 7)}${suffix} (${start.slice(11)}–${end.slice(11)}). ` +
+    "Перевір, чи все так: якщо щось рахувалось, хоча ти цим не користувався, — напиши мені, я не враховуватиму.\n\n" +
+    timeline;
+  await sql`insert into public.ft_assistant_messages (role, kind, text, status) values ('assistant', 'chat', ${text}, 'done')`;
+}
+
+// Хронологія довга й уже є в статистиці: у розмову з моделлю йде лише її перший рядок
+function shortTimeline(text: string): string {
+  return text.startsWith(TIMELINE_MARK) ? text.split("\n")[0] + " [повна хронологія — day_timeline]" : text;
+}
+
+// Учорашній день для ранкової перевірки: межі, коли заснув, останні 3 год перед сном і коли був вечірній підсумок
+async function yesterdayTail(day: UserDay, tz: string) {
+  const prev = [...day.starts].filter(([, s]) => s < day.start).sort((a, b) => a[1].localeCompare(b[1])).at(-1);
+  if (!prev) return null;
+  const bounds = dayBounds(day.starts, prev[0], day.start);
+  if (!bounds) return null;
+  const bed = day.beds.get(day.day) ?? null;
+  const end = bed && bed < bounds.end ? bed : bounds.end;
+  const tailStart = [bounds.start, zoned(new Date(Date.parse(`${end}:00Z`) - 3 * 3600000), "UTC").iso.slice(0, 16)].sort().at(-1)!;
+  const [review] = await sql`
+    select max(created_at) as at from public.ft_assistant_messages
+    where role = 'assistant' and kind = 'review' and created_at > now() - interval '36 hours'`;
+  const reviewedAt = review?.at ? zoned(new Date(review.at), tz).iso.slice(0, 16) : null;
+  return {
+    date: prev[0], start: bounds.start, end: bounds.end, bed, tailStart,
+    reviewedAt: reviewedAt && reviewedAt > bounds.start ? reviewedAt : null,
+  };
 }
 
 // ===================== Час =====================
