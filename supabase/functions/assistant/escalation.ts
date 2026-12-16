@@ -13,9 +13,8 @@ const PRODUCTIVE = "Продуктивні";
 const IGNORE_WINDOW_HOURS = 3;
 // Після стількох нагадувань без відповіді — push на всі пристрої
 export const PUSH_EVERYWHERE_AFTER = 2;
-// Після стількох — фокус-режим без питань (якщо його дозволено і користувач досі відволікається)
-export const FORCE_FOCUS_AFTER = 2;
-export const FORCED_FOCUS_MINUTES = 45;
+// Фокус-режиму за мовчання більше немає: Антон не хоче, щоб його блокували за те, що він не відповів
+// (16.12.2026 фокус увімкнувся посеред гри, яку Коуч сам дозволив). Фокус — лише за порушення його правил.
 
 export interface Escalation {
   // Нагадувань і питань Коуча (nudge/ask; план дня відповіді не вимагає) поспіль без відповіді користувача
@@ -80,11 +79,6 @@ export async function measureEscalation(sql: Sql, foregroundApp: string | null):
     distractingApps: distracting.map((d) => d.app),
     foregroundDistracting: !!foregroundApp && distractingSet.has(foregroundApp.toLowerCase()),
   };
-}
-
-// Він справді досі відволікається, а не працює паралельно з грою (чекає Claude чи деплой)
-export function stillDistracted(e: Escalation): boolean {
-  return e.unproductive20 >= 10 && e.foregroundDistracting && e.productive60 < 15 && e.distractingApps.length > 0;
 }
 
 export function describeEscalation(e: Escalation, hhmm: (d: Date) => string): string {

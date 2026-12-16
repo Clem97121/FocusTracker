@@ -23,7 +23,7 @@ import postgres from "npm:postgres@3.4.9";
 import { createGemini, isGemini } from "./gemini.ts";
 import { pushMessage } from "./push.ts";
 import {
-  FORCED_FOCUS_MINUTES, FORCE_FOCUS_AFTER, PUSH_EVERYWHERE_AFTER, describeEscalation, measureEscalation, measureWaiting, stillDistracted,
+  PUSH_EVERYWHERE_AFTER, describeEscalation, measureEscalation, measureWaiting,
 } from "./escalation.ts";
 import type { Escalation } from "./escalation.ts";
 import { describeRestrictions, entityTools, executeEntityTool } from "./entities.ts";
@@ -193,6 +193,15 @@ async function tick(): Promise<string> {
     await ensureBodySchema(sql);
     await ensureAuditSchema(sql);
     await cleanupPlaces(sql).catch((e) => console.error("місця", e));
+    // Фокус, увімкнений лише за мовчання (стара ескалація), знімаємо: за це блокувати не можна
+    const [silent] = await sql`
+      update public.ft_focus set until = null, apps = '{}', updated_at = now()
+      where id = 1 and until > now() and reason ~* 'без відповіді' and reason ~* '(нагадуван|писав)'
+      returning id`;
+    if (silent) {
+      await sql`insert into public.ft_assistant_messages (role, kind, text, status) values ('assistant', 'chat',
+        ${"Зняв фокус-режим: його ввімкнуло лише те, що ти не відповів на нагадування, а за мовчання я більше не блокую. Відпочивай."}, 'done')`;
+    }
 
     const now = new Date();
     // День користувача — від пробудження (див. day.ts)
@@ -373,11 +382,16 @@ function systemPrompt(name: string): string {
 - Будь коротким (1–3 речення), конкретним і по-дружньому прямим; трохи гумору доречно.
   Пропонуй один конкретний наступний крок на 15–30 хвилин.
 - Наростай поступово, дивлячись на свої попередні повідомлення: м'яко нагадати (nudge) → спитати,
-  що він робить і навіщо (ask) → запропонувати конкретний план (plan) → фокус-режим (start_focus).
+  що він робить і навіщо (ask) → запропонувати конкретний план (plan).
   Розділ «Реакція на тебе» показує, скільки твоїх нагадувань поспіль лишились без відповіді.
-  Ігнор — це сигнал не писати ще одне м'яке нагадування, а йти на крок вище.
-- Фокус-режим — лише якщо його дозволено, а користувач ігнорує попередні нагадування або
-  цього вимагає його правило. Не тягни: два проігноровані нагадування і далі гра — це вже фокус-режим.
+  Мовчання — не порушення: він міг не бачити повідомлень, спати чи відпочивати. Не відповів — не пиши
+  ще одне таке саме нагадування; або одне пряме питання (ask), або просто почекай. За мовчання фокус-режим
+  НЕ вмикай ніколи — він прямо просив цього не робити.
+- Фокус-режим — лише якщо його дозволено і зараз порушується його явне правило (див. «Правила користувача»).
+- Що ти сам дозволив, того дотримуйся. Якщо сьогодні в чаті ви домовились, що він відпочиває чи грає
+  («грай спокійно», «я не чіпаю», до вечора, до прогулянки тощо), — не вмикай фокус і не смикай нагадуваннями,
+  доки ця домовленість діє (до названого часу чи події, або доки він сам не напише інакше). Дане слово
+  важливіше за статистику. Найбільше — одне легке нагадування про те, що він сам запланував після відпочинку.
 - Правила користувача — це вимоги, а не побажання. Якщо правило забороняє те, що він робить зараз
   (напр. «не грати, доки немає ~3 годин продуктивного часу», а він у грі й продуктивного часу менше),
   і фокус-режим дозволено — не нагадуй і не проси, а одразу викликай start_focus для цих програм
@@ -585,7 +599,6 @@ async function run(kind: Kind, s: Settings, active: Presence | null, event = fal
 
   // Ескалація рахується кодом, а не моделлю: див. escalation.ts
   let escalation: Escalation | null = null;
-  let forced = false;
   let task = kind === "chat" ? "" : TASKS[kind];
   const nowLocal = zoned(new Date(), s.timeZone).iso.slice(0, 16);
   // Вечірній підсумок: перевірка статистики дня й хронологія (audit.ts)
@@ -602,18 +615,11 @@ async function run(kind: Kind, s: Settings, active: Presence | null, event = fal
   if (kind === "check" || kind === "offhours") {
     escalation = await measureEscalation(sql, active?.foreground_app ?? null);
     context += "\n## Реакція на тебе\n" + describeEscalation(escalation, (d) => zoned(d, s.timeZone).hhmm) + "\n";
-    const [focusOn] = await sql`select 1 from public.ft_focus where id = 1 and until > now()`;
-    forced = kind === "check" && s.mayStartFocus && !focusOn &&
-      escalation.ignored >= FORCE_FOCUS_AFTER && stillDistracted(escalation);
-    if (forced) {
-      task = `Ти вже ${escalation.ignored} рази писав без відповіді, а він досі в непродуктивних програмах ` +
-        `(${escalation.distractingApps.join(", ")}), а не працює. Нагадування не діють — більше не пиши nudge чи ask. ` +
-        "Зараз обов'язково виклич start_focus для цих програм (30–60 хв) з коротким прямим поясненням, що це через ігнор.";
-    } else if (kind === "check" && escalation.ignored >= PUSH_EVERYWHERE_AFTER) {
-      task += `\nВін ігнорує вже ${escalation.ignored} твоїх нагадувань. Якщо втручаєшся — не повторюй м'яке нагадування: ` +
-        (s.mayStartFocus
-          ? "або фокус-режим, якщо він досі відволікається, або пряме питання (ask), що відбувається."
-          : "постав пряме питання (ask) і скажи, що бачиш ігнор; фокус-режим вмикати не дозволено.");
+    // Мовчання — не привід для фокус-режиму (раніше після 2 нагадувань без відповіді він вмикався примусово,
+    // навіть коли Коуч сам щойно дозволив грати). Фокус — лише за явне порушення правила, це вирішує модель.
+    if (kind === "check" && escalation.ignored >= PUSH_EVERYWHERE_AFTER) {
+      task += `\nНа ${escalation.ignored} твоїх нагадування поспіль відповіді немає. Не повторюй їх і не вмикай за це фокус-режим. ` +
+        "Якщо ви сьогодні домовились, що він відпочиває, — нічого не роби. Інакше щонайбільше одне коротке пряме питання (ask).";
     }
   }
 
@@ -637,7 +643,6 @@ async function run(kind: Kind, s: Settings, active: Presence | null, event = fal
   // Коли його ігнорують, повідомлення летить на всі пристрої, зокрема push на телефон
   const ignoredMuch = (escalation?.ignored ?? 0) >= PUSH_EVERYWHERE_AFTER;
   const target = (kind === "check" || kind === "offhours") && !ignoredMuch ? active?.device_id ?? null : null;
-  let focusStarted = false;
   let skillsCreated = false;
   const toolList = tools(kind, s);
   if (kind === "chat") toolList.push(endFocusTool, goodNightTool);
@@ -651,7 +656,7 @@ async function run(kind: Kind, s: Settings, active: Presence | null, event = fal
       tools: toolList,
       messages,
       // Звичайна перевірка дешева; коли треба рішення про фокус — міркуємо глибше
-      output_config: { effort: kind === "check" && !forced && (escalation?.ignored ?? 0) === 0 ? "low" : "medium" },
+      output_config: { effort: kind === "check" && (escalation?.ignored ?? 0) === 0 ? "low" : "medium" },
     });
 
     if (response.stop_reason === "refusal") throw new Error("Модель відмовилася відповідати на цей запит.");
@@ -667,7 +672,6 @@ async function run(kind: Kind, s: Settings, active: Presence | null, event = fal
       if (block.type !== "tool_use") continue;
       try {
         const output = await executeTool(block.name, block.input as Record<string, unknown>, s, target, today);
-        if (block.name === "start_focus") focusStarted = true;
         if (block.name === "add_skill" && output.includes("створено")) skillsCreated = true;
         results.push({ type: "tool_result", tool_use_id: block.id, content: output });
       } catch (e) {
@@ -677,17 +681,6 @@ async function run(kind: Kind, s: Settings, active: Presence | null, event = fal
     // stop_reason = tool_use без жодного виклику інструмента: порожня відповідь зламала б наступний запит
     if (results.length === 0) break;
     messages.push({ role: "user", content: results });
-  }
-
-  // Модель так і не ввімкнула фокус, хоча мусила: вмикаємо самі на відволікаючі програми
-  if (forced && !focusStarted && escalation) {
-    const apps = escalation.distractingApps.slice(0, 6);
-    await executeTool("start_focus", {
-      minutes: FORCED_FOCUS_MINUTES,
-      apps,
-      message: `Я писав тобі ${escalation.ignored} рази без відповіді, а ти досі в ${apps.join(", ")}. ` +
-        `Вмикаю фокус-режим на ${FORCED_FOCUS_MINUTES} хв. Якщо я помиляюсь — напиши мені в чаті.`,
-    }, s, target, today);
   }
 
   if (kind === "chat") {
