@@ -32,6 +32,7 @@ import {
 } from "./growth.ts";
 import { classifyDue, classifyNewPrograms, ensureProgramsSchema, executeProgramTool, programTools } from "./programs.ts";
 import { describeReceipts, executeReceiptTool, receiptTools } from "./receipts.ts";
+import { executeWebTool, webTools } from "./web.ts";
 import { bodyTools, describeBody, ensureBodySchema, executeBodyTool, refreshSleepNights } from "./body.ts";
 import { localAt, localParts, typicalBedtime, typicalWake, type UserDay, userDay } from "./day.ts";
 import { indexMemory } from "./semantic.ts";
@@ -555,7 +556,7 @@ function tools(kind: Kind, s: Settings): BetaTool[] {
     });
   }
   list.push(...entityTools);
-  if (kind === "chat") list.push(...programTools);
+  if (kind === "chat") list.push(...programTools, ...webTools);
   list.push(...memoryTools, ...historyTools);
   if (kind === "chat" || kind === "review") list.push(...bodyTools, ...receiptTools, ...placeTools);
   if (kind === "review") list.push(journalTool);
@@ -813,7 +814,7 @@ async function executeTool(
     default: {
       const result = await executeGrowthTool(sql, name, input, s.timeZone, today) ?? await executeEntityTool(sql, name, input) ?? await executeProgramTool(sql, name, input)
         ?? await executeMemoryTool(sql, name, input, today)
-        ?? await executeHistoryTool(sql, name, input, s.timeZone) ?? await executeBodyTool(sql, name, input, s.timeZone, today) ?? await executePlaceTool(sql, name, input, s.timeZone) ?? await executeReceiptTool(name, input, today)
+        ?? await executeHistoryTool(sql, name, input, s.timeZone) ?? await executeBodyTool(sql, name, input, s.timeZone, today) ?? await executePlaceTool(sql, name, input, s.timeZone) ?? await executeReceiptTool(name, input, today) ?? await executeWebTool(name, input, today)
         ?? await executeAuditTool(sql, name, input, s.timeZone, zoned(new Date(), s.timeZone).iso.slice(0, 16));
       if (result !== null) return result;
       throw new Error(`Невідомий інструмент ${name}`);
