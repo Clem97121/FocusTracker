@@ -29,10 +29,10 @@ jobs:
       - uses: actions/checkout@v4
         if: steps.secrets.outputs.ready == 'true'
 
-      - uses: supabase/setup-cli@v1
+      # CLI з npm: setup-cli з version: latest питає GitHub API і впирається в його ліміт
+      - name: Install Supabase CLI
         if: steps.secrets.outputs.ready == 'true'
-        with:
-          version: latest
+        run: npm install -g supabase@latest && supabase --version
 
       - name: Deploy function
         if: steps.secrets.outputs.ready == 'true'
