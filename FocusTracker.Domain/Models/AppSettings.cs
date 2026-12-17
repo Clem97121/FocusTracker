@@ -63,8 +63,9 @@ public class AppSettings
     // all — ще й усе інше почуте йде Коучу як контекст (текст 7 днів у хмарі)
     public string VoiceMode { get; set; } = VoicePhrase.ModeOff;
 
-    // Модель Whisper: base (швидша, ~60 МБ) або small (точніша, ~190 МБ); завантажується при першому використанні
-    public string VoiceModel { get; set; } = "small";
+    // Модель Whisper: turbo (large-v3-turbo, найточніша, ~880 МБ, на відеокарті), small (~190 МБ) або base (~60 МБ);
+    // завантажується при першому використанні
+    public string VoiceModel { get; set; } = "turbo";
 
     // Мова розпізнавання: ru, uk або auto (автовизначення гірше на коротких фразах)
     public string VoiceLanguage { get; set; } = "ru";
@@ -98,7 +99,7 @@ public class AppSettings
         copy.ScreenshotMinutes = Math.Clamp(ScreenshotMinutes, 3, 120);
         copy.ScreenshotExcluded ??= string.Empty;
         copy.VoiceMode = VoicePhrase.NormalizeMode(VoiceMode);
-        copy.VoiceModel = VoiceModel == "base" ? "base" : "small";
+        copy.VoiceModel = VoiceModel is "base" or "small" ? VoiceModel : "turbo";
         copy.VoiceLanguage = VoiceLanguage is "uk" or "auto" ? VoiceLanguage : "ru";
         if (string.IsNullOrWhiteSpace(copy.JarvisModel))
             copy.JarvisModel = DefaultJarvisModel;

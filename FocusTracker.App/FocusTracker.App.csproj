@@ -50,6 +50,8 @@
     <!-- Локальне розпізнавання мови для Коуча (whisper.cpp) -->
     <PackageReference Include="Whisper.net" Version="1.9.1" />
     <PackageReference Include="Whisper.net.Runtime" Version="1.9.1" />
+    <!-- Розпізнавання на відеокарті (Vulkan є в драйвері); якщо не завантажиться — Whisper.net бере CPU-рантайм -->
+    <PackageReference Include="Whisper.net.Runtime.Vulkan" Version="1.9.1" />
   </ItemGroup>
 
 </Project>
