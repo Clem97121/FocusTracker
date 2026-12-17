@@ -302,7 +302,8 @@
                           SelectedValuePath="Tag"
                           Style="{StaticResource CustomComboBox}"
                           Margin="0 0 0 10">
-                    <ComboBoxItem Content="Small — точніша (~190 МБ)" Tag="small"/>
+                    <ComboBoxItem Content="Turbo — найточніша, на відеокарті (~880 МБ)" Tag="turbo"/>
+                    <ComboBoxItem Content="Small — середня (~190 МБ)" Tag="small"/>
                     <ComboBoxItem Content="Base — швидша (~60 МБ)" Tag="base"/>
                 </ComboBox>
 

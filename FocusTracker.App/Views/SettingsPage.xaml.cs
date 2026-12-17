@@ -382,7 +382,7 @@ namespace FocusTracker.App.Views
                 _settings.Update(s =>
                 {
                     s.VoiceMode = VoiceModeBox.SelectedValue as string ?? VoicePhrase.ModeOff;
-                    s.VoiceModel = VoiceModelBox.SelectedValue as string ?? "small";
+                    s.VoiceModel = VoiceModelBox.SelectedValue as string ?? "turbo";
                     s.VoiceLanguage = VoiceLanguageBox.SelectedValue as string ?? "ru";
                     s.VoiceSpeakReplies = VoiceSpeakBox.IsChecked == true;
                 });

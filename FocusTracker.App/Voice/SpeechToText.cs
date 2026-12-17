@@ -23,8 +23,16 @@ namespace FocusTracker.App.Voice
         // Модель качається (перший запуск) — показати користувачу
         public event Action<string>? Status;
 
-        public static string ModelPath(string model) =>
-            Path.Combine(ModelDirectory, model == "base" ? "ggml-base-q5_1.bin" : "ggml-small-q5_1.bin");
+        // turbo — Whisper large-v3-turbo (q8_0): найточніша для російської/української, рахується на відеокарті
+        // через Vulkan (досить драйвера NVIDIA/AMD), без GPU — на процесорі (повільніше, але працює)
+        private static (string File, GgmlType Type, QuantizationType Quant, int SizeMb) Spec(string model) => model switch
+        {
+            "base" => ("ggml-base-q5_1.bin", GgmlType.Base, QuantizationType.Q5_1, 60),
+            "turbo" => ("ggml-large-v3-turbo-q8_0.bin", GgmlType.LargeV3Turbo, QuantizationType.Q8_0, 880),
+            _ => ("ggml-small-q5_1.bin", GgmlType.Small, QuantizationType.Q5_1, 190),
+        };
+
+        public static string ModelPath(string model) => Path.Combine(ModelDirectory, Spec(model).File);
 
         public static bool IsDownloaded(string model) => File.Exists(ModelPath(model));
 
@@ -36,8 +44,8 @@ namespace FocusTracker.App.Voice
                 var factory = await LoadAsync(model, token);
                 var builder = factory.CreateBuilder()
                     .WithThreads(Math.Clamp(Environment.ProcessorCount / 2, 2, 8))
-                    // Підказка, щоб звертання писалось однаково
-                    .WithPrompt("Коуч, FocusTracker.");
+                    // Підказка зі словами, які часто звучать: звертання й назви пишуться однаково
+                    .WithPrompt("Коуч, привет. Я работаю над FocusTracker, дипломом и задачами на сегодня.");
                 builder = language == "auto" ? builder.WithLanguageDetection() : builder.WithLanguage(language);
                 await using var processor = builder.Build();
 
@@ -77,12 +85,19 @@ namespace FocusTracker.App.Voice
             var path = ModelPath(model);
             if (!File.Exists(path))
             {
+                var spec = Spec(model);
                 Directory.CreateDirectory(ModelDirectory);
-                Status?.Invoke($"Завантажую модель розпізнавання мови ({(model == "base" ? "~60" : "~190")} МБ, один раз)…");
+                var freeMb = new DriveInfo(Path.GetPathRoot(ModelDirectory)!).AvailableFreeSpace / (1024 * 1024);
+                if (freeMb < spec.SizeMb + 500)
+                {
+                    var message = $"Мало місця на диску для моделі ({spec.SizeMb} МБ, вільно {freeMb} МБ).";
+                    Status?.Invoke(message);
+                    throw new IOException(message);
+                }
+                Status?.Invoke($"Завантажую модель розпізнавання мови (~{spec.SizeMb} МБ, один раз)…");
                 AppLog.Info($"Голос: завантаження моделі {model}");
-                var type = model == "base" ? GgmlType.Base : GgmlType.Small;
                 var temp = path + ".part";
-                await using (var source = await WhisperGgmlDownloader.Default.GetGgmlModelAsync(type, QuantizationType.Q5_1, token))
+                await using (var source = await WhisperGgmlDownloader.Default.GetGgmlModelAsync(spec.Type, spec.Quant, token))
                 await using (var file = File.Create(temp))
                     await source.CopyToAsync(file, token);
                 File.Move(temp, path, true);
@@ -91,6 +106,8 @@ namespace FocusTracker.App.Voice
 
             _factory = WhisperFactory.FromPath(path);
             _loadedModel = model;
+            // Яка бібліотека реально завантажилась (vulkan = відеокарта, cpu = процесор)
+            AppLog.Info($"Голос: модель {model}, бекенд {Whisper.net.LibraryLoader.RuntimeOptions.LoadedLibrary}; {WhisperFactory.GetRuntimeInfo()}");
             return _factory;
         }
 
