@@ -23,7 +23,7 @@ const KIND_LABELS: Record<string, string> = {
 };
 
 interface Point { at: Date; lat: number; lng: number; accuracy_m: number }
-interface Place { id: number; name: string; kind: string; lat: number; lng: number; radius_m: number }
+interface Place { id: number; name: string; kind: string; lat: number; lng: number; radius_m: number; address: string | null }
 interface Segment { label: string; home: boolean; known: boolean; from: Date; to: Date; minutes: number }
 
 let schemaReady = false;
@@ -49,6 +49,7 @@ export async function ensurePlacesSchema(sql: Sql) {
       radius_m integer not null default ${DEFAULT_RADIUS_M},
       updated_at timestamptz not null default now()
     );
+    alter table public.ft_places add column if not exists address text;
     alter table public.ft_location_points enable row level security;
     alter table public.ft_places enable row level security;
     do $$ begin
@@ -76,12 +77,18 @@ export async function cleanupPlaces(sql: Sql) {
 export async function describePlaces(sql: Sql, tz: string, dayStart: string): Promise<string> {
   await ensurePlacesSchema(sql);
   const [any] = await sql`select 1 from public.ft_location_points where at > now() - interval '3 days' limit 1`;
-  const places = await loadPlaces(sql);
+  let places = await loadPlaces(sql);
   if (!any && places.length === 0) return "";
+  // Місця, названі до появи адрес: дописуємо по одному за запуск (ліміт Nominatim — 1 запит/с)
+  const missing = places.find((p) => p.address === null);
+  if (missing) {
+    await sql`update public.ft_places set address = ${await reverseGeocode(missing.lat, missing.lng) ?? ""} where id = ${missing.id}`;
+    places = await loadPlaces(sql);
+  }
 
   const out = ["## Де він був (геолокація телефона раз на ~15 хв)"];
   out.push(places.length > 0
-    ? "Відомі місця: " + places.map((p) => `${p.name} (${KIND_LABELS[p.kind] ?? p.kind})`).join(", ") + "."
+    ? "Відомі місця: " + places.map((p) => `${p.name} (${KIND_LABELS[p.kind] ?? p.kind}${p.address ? `, ${p.address}` : ""})`).join("; ") + "."
     : "Названих місць ще немає — дім, зал тощо треба назвати через name_place.");
 
   const time = formatter(tz);
@@ -193,9 +200,10 @@ async function loadPoints(sql: Sql, since: { dayStart: string; tz: string } | { 
 }
 
 async function loadPlaces(sql: Sql): Promise<Place[]> {
-  const rows = await sql`select id, name, kind, lat, lng, radius_m from public.ft_places order by name`;
+  const rows = await sql`select id, name, kind, lat, lng, radius_m, address from public.ft_places order by name`;
   return rows.map((r) => ({
     id: Number(r.id), name: r.name, kind: r.kind, lat: Number(r.lat), lng: Number(r.lng), radius_m: Number(r.radius_m),
+    address: r.address ?? null,
   }));
 }
 
@@ -217,6 +225,12 @@ export const placeTools: BetaTool[] = [
       required: ["name", "kind"],
       additionalProperties: false,
     },
+  },
+  {
+    name: "where_am_i",
+    description: "Приблизна адреса (вулиця, будинок, район, місто) за останньою точкою геолокації телефона — коли питає, " +
+      "де він зараз, або яка адреса там, де він є. Точність ±десятки метрів, номер будинку може бути сусідній.",
+    input_schema: { type: "object", properties: {}, additionalProperties: false },
   },
   {
     name: "forget_place",
@@ -255,12 +269,23 @@ export async function executePlaceTool(
           ? "Немає точки телефона близько до цього часу — місце не записано."
           : "Немає свіжої точки телефона (за останню годину) — місце не записано. Хай відкриє FocusTracker на телефоні й натисне «Синхронізувати», потім спробуй ще раз.";
       }
+      const address = await reverseGeocode(Number(point.lat), Number(point.lng));
       await sql`
-        insert into public.ft_places (name, kind, lat, lng, radius_m)
-        values (${placeName}, ${kind}, ${point.lat}, ${point.lng}, ${radius})
+        insert into public.ft_places (name, kind, lat, lng, radius_m, address)
+        values (${placeName}, ${kind}, ${point.lat}, ${point.lng}, ${radius}, ${address ?? ""})
         on conflict (name) do update set kind = excluded.kind, lat = excluded.lat, lng = excluded.lng,
-          radius_m = excluded.radius_m, updated_at = now()`;
-      return `Місце «${placeName}» записано.`;
+          radius_m = excluded.radius_m, address = excluded.address, updated_at = now()`;
+      return `Місце «${placeName}» записано${address ? `, приблизна адреса: ${address}` : ""}.`;
+    }
+    case "where_am_i": {
+      await ensurePlacesSchema(sql);
+      const [point] = await sql`select lat, lng, at from public.ft_location_points order by at desc limit 1`;
+      if (!point) return "Точок геолокації телефона немає.";
+      const address = await reverseGeocode(Number(point.lat), Number(point.lng));
+      const at = formatter(tz).format(new Date(point.at));
+      return address
+        ? `Остання точка телефона о ${at}: приблизно ${address}.`
+        : `Остання точка о ${at}: ${Number(point.lat).toFixed(4)},${Number(point.lng).toFixed(4)}; адресу визначити не вдалося.`;
     }
     case "forget_place": {
       await ensurePlacesSchema(sql);
@@ -281,4 +306,29 @@ function formatter(tz: string) {
 function hm(minutes: number): string {
   const m = Math.round(minutes);
   return m >= 60 ? `${Math.floor(m / 60)} год ${m % 60} хв` : `${m} хв`;
+}
+
+// Адреса за координатами через OpenStreetMap Nominatim (безкоштовно, без ключа, ≤1 запит/с).
+// Повертає «вулиця будинок, район, місто» або null, якщо сервіс не відповів.
+async function reverseGeocode(lat: number, lng: number): Promise<string | null> {
+  try {
+    const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&addressdetails=1&accept-language=uk&lat=${lat}&lon=${lng}`;
+    const response = await fetch(url, {
+      headers: { "user-agent": "FocusTracker-coach/1.0" },
+      signal: AbortSignal.timeout(8_000),
+    });
+    if (!response.ok) {
+      console.error(`reverseGeocode ${response.status}`);
+      return null;
+    }
+    const a = (await response.json()).address ?? {};
+    const street = [a.road ?? a.pedestrian ?? a.footway, a.house_number].filter(Boolean).join(" ");
+    const district = a.suburb ?? a.city_district ?? a.quarter ?? a.neighbourhood;
+    const city = a.city ?? a.town ?? a.village;
+    const parts = [street, district, city].filter(Boolean);
+    return parts.length ? parts.join(", ") : null;
+  } catch (e) {
+    console.error(`reverseGeocode ${e}`);
+    return null;
+  }
 }
