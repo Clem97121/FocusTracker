@@ -46,17 +46,23 @@ export async function executeWebTool(name: string, input: Record<string, unknown
         },
         contents: [{ role: "user", parts: [{ text: query }] }],
         tools: [{ google_search: {} }],
-        generationConfig: { maxOutputTokens: 1500 },
+        // Міркування з'їдають ліміт виводу й лишають порожню відповідь — для пошуку вони не потрібні
+        generationConfig: { maxOutputTokens: 2048, thinkingConfig: { thinkingBudget: 0 } },
       }),
     });
     if (!response.ok) {
       lastError = `${response.status}: ${(await response.text()).slice(0, 300)}`;
-      if (response.status === 429 || response.status >= 500) continue;
-      throw new Error(`Пошук не вдався (${lastError})`);
+      console.error(`web_search ${model} ${lastError}`);
+      // 400/403/404 у однієї моделі (вимкнена, немає безкоштовного пошуку) — пробуємо наступну
+      continue;
     }
-    return format(await response.json());
+    const body = await response.json();
+    const text = format(body);
+    if (text) return text;
+    lastError = `порожня відповідь, finishReason ${body.candidates?.[0]?.finishReason ?? body.promptFeedback?.blockReason ?? "?"}`;
+    console.error(`web_search ${model} ${lastError}`);
   }
-  throw new Error(`Пошук зараз недоступний, ліміт вичерпано (${lastError}). Скажи, що відповідаєш з пам'яті.`);
+  throw new Error(`Пошук не вдався: ${lastError}. Перекажи користувачу коротко цю причину дослівно і відповідай з пам'яті, позначивши це.`);
 }
 
 // deno-lint-ignore no-explicit-any
@@ -67,7 +73,7 @@ function format(body: any): string {
     .filter((p: any) => !p.thought && typeof p.text === "string")
     // deno-lint-ignore no-explicit-any
     .map((p: any) => p.text).join("").trim();
-  if (!text) return "Нічого не знайдено.";
+  if (!text) return "";
 
   const seen = new Set<string>();
   const sources: string[] = [];
