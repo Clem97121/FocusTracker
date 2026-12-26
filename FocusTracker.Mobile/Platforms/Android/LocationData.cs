@@ -9,7 +9,7 @@ using Java.Util.Concurrent;
 
 namespace FocusTracker.Mobile.Platforms.Android;
 
-public record LocationPoint(DateTime AtUtc, double Lat, double Lng, int AccuracyM);
+public record LocationPoint(DateTime AtUtc, double Lat, double Lng, int AccuracyM, string? Address);
 
 // Місця для Коуча (вмикається вручну, за замовчуванням вимкнено). Без постійного GPS:
 // раз на 15 хвилин, разом із фоновою синхронізацією, беремо одну точку — спершу останню відому
@@ -79,7 +79,36 @@ public static class LocationData
             DateTimeOffset.FromUnixTimeMilliseconds(best.Time).UtcDateTime,
             Math.Round(best.Latitude, 4),
             Math.Round(best.Longitude, 4),
-            best.HasAccuracy ? (int)Math.Round(best.Accuracy) : 0);
+            best.HasAccuracy ? (int)Math.Round(best.Accuracy) : 0,
+            await AddressAsync(context, best.Latitude, best.Longitude));
+    }
+
+    // Приблизна адреса системним геокодером телефона (безкоштовно, без ключа): «вулиця будинок, район, місто».
+    // Хмарні сервіси карт відмовляють серверу Коуча (403), тому адресу визначає телефон. null — якщо не вдалося.
+    private static async Task<string?> AddressAsync(Context context, double lat, double lng)
+    {
+        if (!Geocoder.IsPresent) return null;
+        try
+        {
+            var work = Task.Run(() =>
+            {
+#pragma warning disable CA1422 // синхронний варіант є на всіх версіях; ми й так у фоновому потоці
+                var list = new Geocoder(context, new Java.Util.Locale("uk")).GetFromLocation(lat, lng, 1);
+#pragma warning restore CA1422
+                var a = list?.FirstOrDefault();
+                if (a == null) return null;
+                var street = string.Join(" ", new[] { a.Thoroughfare, a.SubThoroughfare }.Where(x => !string.IsNullOrWhiteSpace(x)));
+                var parts = new[] { street, a.SubLocality, a.Locality }.Where(x => !string.IsNullOrWhiteSpace(x)).ToList();
+                return parts.Count > 0 ? string.Join(", ", parts) : a.GetAddressLine(0);
+            });
+            var finished = await Task.WhenAny(work, Task.Delay(TimeSpan.FromSeconds(10)));
+            return finished == work ? await work : null;
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"Geocoder: {ex}");
+            return null;
+        }
     }
 
     private static Location? Freshest(LocationManager manager)

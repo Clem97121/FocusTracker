@@ -224,6 +224,7 @@ public class PhoneSync
                     lat = point.Lat,
                     lng = point.Lng,
                     accuracy_m = point.AccuracyM,
+                    address = point.Address,
                 }
             }, token, ignoreDuplicates: true);
             LocationStatus = $"місце передано о {point.AtUtc.ToLocalTime():HH:mm}";
