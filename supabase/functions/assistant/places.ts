@@ -80,7 +80,7 @@ export async function describePlaces(sql: Sql, tz: string, dayStart: string): Pr
   let places = await loadPlaces(sql);
   if (!any && places.length === 0) return "";
   // Місця, названі до появи адрес: дописуємо по одному за запуск (ліміт Nominatim — 1 запит/с)
-  const missing = places.find((p) => p.address === null);
+  const missing = places.find((p) => p.address === null || p.address === "");
   if (missing) {
     await sql`update public.ft_places set address = ${await reverseGeocode(missing.lat, missing.lng) ?? ""} where id = ${missing.id}`;
     places = await loadPlaces(sql);
@@ -285,7 +285,7 @@ export async function executePlaceTool(
       const at = formatter(tz).format(new Date(point.at));
       return address
         ? `Остання точка телефона о ${at}: приблизно ${address}.`
-        : `Остання точка о ${at}: ${Number(point.lat).toFixed(4)},${Number(point.lng).toFixed(4)}; адресу визначити не вдалося.`;
+        : `Остання точка о ${at}: ${Number(point.lat).toFixed(4)},${Number(point.lng).toFixed(4)}; адресу визначити не вдалося (${lastGeocodeError}).`;
     }
     case "forget_place": {
       await ensurePlacesSchema(sql);
@@ -308,27 +308,54 @@ function hm(minutes: number): string {
   return m >= 60 ? `${Math.floor(m / 60)} год ${m % 60} хв` : `${m} хв`;
 }
 
-// Адреса за координатами через OpenStreetMap Nominatim (безкоштовно, без ключа, ≤1 запит/с).
-// Повертає «вулиця будинок, район, місто» або null, якщо сервіс не відповів.
+// Адреса за координатами (дані OpenStreetMap, безкоштовно, без ключа). Спершу Photon (komoot),
+// бо Nominatim часто відмовляє хмарним серверам; Nominatim — запасний.
+// Повертає «вулиця будинок, район, місто» або null; причину збою пише в lastGeocodeError.
+export let lastGeocodeError = "";
+
 async function reverseGeocode(lat: number, lng: number): Promise<string | null> {
-  try {
-    const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&addressdetails=1&accept-language=uk&lat=${lat}&lon=${lng}`;
-    const response = await fetch(url, {
-      headers: { "user-agent": "FocusTracker-coach/1.0" },
-      signal: AbortSignal.timeout(8_000),
-    });
-    if (!response.ok) {
-      console.error(`reverseGeocode ${response.status}`);
-      return null;
+  const errors: string[] = [];
+  for (const provider of [photon, nominatim]) {
+    try {
+      const address = await provider(lat, lng);
+      if (address) return address;
+      errors.push(`${provider.name}: адреси немає`);
+    } catch (e) {
+      errors.push(`${provider.name}: ${e instanceof Error ? e.message : e}`);
     }
-    const a = (await response.json()).address ?? {};
-    const street = [a.road ?? a.pedestrian ?? a.footway, a.house_number].filter(Boolean).join(" ");
-    const district = a.suburb ?? a.city_district ?? a.quarter ?? a.neighbourhood;
-    const city = a.city ?? a.town ?? a.village;
-    const parts = [street, district, city].filter(Boolean);
-    return parts.length ? parts.join(", ") : null;
-  } catch (e) {
-    console.error(`reverseGeocode ${e}`);
-    return null;
   }
+  lastGeocodeError = errors.join("; ");
+  console.error(`reverseGeocode ${lastGeocodeError}`);
+  return null;
+}
+
+// deno-lint-ignore no-explicit-any
+async function getJson(url: string): Promise<any> {
+  const response = await fetch(url, {
+    headers: { "user-agent": "FocusTracker-coach/1.0", accept: "application/json" },
+    signal: AbortSignal.timeout(8_000),
+  });
+  if (!response.ok) throw new Error(`HTTP ${response.status} ${(await response.text()).slice(0, 120)}`);
+  return await response.json();
+}
+
+function join(street: unknown, house: unknown, district: unknown, city: unknown): string | null {
+  const parts = [[street, house].filter(Boolean).join(" "), district, city].filter(Boolean);
+  return parts.length ? parts.join(", ") : null;
+}
+
+async function photon(lat: number, lng: number): Promise<string | null> {
+  const body = await getJson(`https://photon.komoot.io/reverse?lat=${lat}&lon=${lng}&limit=1`);
+  const p = body.features?.[0]?.properties;
+  if (!p) return null;
+  return join(p.street ?? (p.housenumber ? null : p.name), p.housenumber, p.district ?? p.locality, p.city ?? p.town ?? p.village);
+}
+
+async function nominatim(lat: number, lng: number): Promise<string | null> {
+  const body = await getJson(
+    `https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&addressdetails=1&accept-language=uk&lat=${lat}&lon=${lng}`,
+  );
+  const a = body.address ?? {};
+  return join(a.road ?? a.pedestrian ?? a.footway, a.house_number, a.suburb ?? a.city_district ?? a.quarter ?? a.neighbourhood,
+    a.city ?? a.town ?? a.village);
 }
