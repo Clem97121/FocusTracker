@@ -50,6 +50,7 @@ export async function ensurePlacesSchema(sql: Sql) {
       updated_at timestamptz not null default now()
     );
     alter table public.ft_places add column if not exists address text;
+    alter table public.ft_location_points add column if not exists address text;
     alter table public.ft_location_points enable row level security;
     alter table public.ft_places enable row level security;
     do $$ begin
@@ -79,10 +80,15 @@ export async function describePlaces(sql: Sql, tz: string, dayStart: string): Pr
   const [any] = await sql`select 1 from public.ft_location_points where at > now() - interval '3 days' limit 1`;
   let places = await loadPlaces(sql);
   if (!any && places.length === 0) return "";
-  // Місця, названі до появи адрес: дописуємо по одному за запуск (ліміт Nominatim — 1 запит/с)
-  const missing = places.find((p) => p.address === null || p.address === "");
+  // Місця, названі до появи адрес: беремо адресу найближчої точки телефона в межах місця (адресу визначає телефон)
+  const missing = places.find((p) => !p.address);
   if (missing) {
-    await sql`update public.ft_places set address = ${await reverseGeocode(missing.lat, missing.lng) ?? ""} where id = ${missing.id}`;
+    const [near] = await sql`
+      select address from public.ft_location_points
+      where address is not null and address <> ''
+        and abs(lat - ${missing.lat}) < 0.002 and abs(lng - ${missing.lng}) < 0.003
+      order by (lat - ${missing.lat})^2 + (lng - ${missing.lng})^2 limit 1`;
+    if (near) await sql`update public.ft_places set address = ${near.address} where id = ${missing.id}`;
     places = await loadPlaces(sql);
   }
 
@@ -258,18 +264,18 @@ export async function executePlaceTool(
       const [point] = time
         ? await sql`
             with t as (select ((now() at time zone ${tz})::date + ${`${time[1].padStart(2, "0")}:${time[2]}`}::time) at time zone ${tz} as at)
-            select lat, lng, p.at from public.ft_location_points p, t
+            select lat, lng, p.at, p.address from public.ft_location_points p, t
             where p.at between t.at - interval '40 minutes' and t.at + interval '40 minutes'
             order by abs(extract(epoch from p.at - t.at)) limit 1`
         : await sql`
-            select lat, lng, at from public.ft_location_points
+            select lat, lng, at, address from public.ft_location_points
             where at > now() - interval '60 minutes' order by at desc limit 1`;
       if (!point) {
         return time
           ? "Немає точки телефона близько до цього часу — місце не записано."
           : "Немає свіжої точки телефона (за останню годину) — місце не записано. Хай відкриє FocusTracker на телефоні й натисне «Синхронізувати», потім спробуй ще раз.";
       }
-      const address = await reverseGeocode(Number(point.lat), Number(point.lng));
+      const address = point.address || await reverseGeocode(Number(point.lat), Number(point.lng));
       await sql`
         insert into public.ft_places (name, kind, lat, lng, radius_m, address)
         values (${placeName}, ${kind}, ${point.lat}, ${point.lng}, ${radius}, ${address ?? ""})
@@ -279,13 +285,13 @@ export async function executePlaceTool(
     }
     case "where_am_i": {
       await ensurePlacesSchema(sql);
-      const [point] = await sql`select lat, lng, at from public.ft_location_points order by at desc limit 1`;
+      const [point] = await sql`select lat, lng, at, address from public.ft_location_points order by at desc limit 1`;
       if (!point) return "Точок геолокації телефона немає.";
-      const address = await reverseGeocode(Number(point.lat), Number(point.lng));
+      const address = point.address || await reverseGeocode(Number(point.lat), Number(point.lng));
       const at = formatter(tz).format(new Date(point.at));
       return address
         ? `Остання точка телефона о ${at}: приблизно ${address}.`
-        : `Остання точка о ${at}: ${Number(point.lat).toFixed(4)},${Number(point.lng).toFixed(4)}; адресу визначити не вдалося (${lastGeocodeError}).`;
+        : `Остання точка о ${at}: ${Number(point.lat).toFixed(4)},${Number(point.lng).toFixed(4)}; адресу визначити не вдалося (${lastGeocodeError}). Адресу визначає телефон — можливо, на ньому ще стара версія FocusTracker без цього, хай оновить.`;
     }
     case "forget_place": {
       await ensurePlacesSchema(sql);
